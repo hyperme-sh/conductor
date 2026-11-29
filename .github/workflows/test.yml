@@ -202,12 +202,13 @@ jobs:
     concurrency:
       group: conductor-runtime-publication
       cancel-in-progress: false
+      queue: max
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/download-artifact@v7.0.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           artifact-ids: ${{ needs.runtime.outputs.candidate-id }}
           path: ${{ runner.temp }}/conductor-publication-${{ github.run_id }}-${{ github.run_attempt }}
@@ -217,14 +218,6 @@ jobs:
         run: |
           set -euo pipefail
           directory="$RUNNER_TEMP/conductor-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          current=$(curl --fail --silent --show-error \
-            -H "Authorization: Bearer $GHCR_TOKEN" \
-            -H 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -er '.object.sha')
-          if [[ "$current" != "$GITHUB_SHA" ]]; then
-            echo 'Superseded main revision; leaving the TEST channel unchanged.'
-            exit 0
-          fi
           attempt=$(jq -er --arg sha "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" '
             select(.revision == $sha and .run_id == $run)
             | .run_attempt | select(type == "number" and . >= 1 and floor == .)
@@ -245,6 +238,14 @@ jobs:
           test "$(docker image inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$GITHUB_SHA"
           test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          current=$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $GHCR_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -er '.object.sha')
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'Superseded main revision; leaving the TEST channel unchanged.'
+            exit 0
+          fi
           docker tag "$image_id" "$repository:test"
           docker push "$repository:test"
       - name: Remove the downloaded runtime candidate
