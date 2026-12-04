@@ -25,7 +25,7 @@ func TestRuntimeIdentityAndContents(t *testing.T) {
 		t.Fatal("runtime must use the assigned non-root identity")
 	}
 	release, err := os.ReadFile("/etc/alpine-release")
-	if err != nil || !strings.HasPrefix(string(release), "3.23.") {
+	if err != nil || !strings.HasPrefix(string(release), "3.24.") {
 		t.Fatal("unexpected runtime base")
 	}
 	for _, path := range []string{"/src", "/out", "/qualified", "/usr/local/go", "/app/.git", "/usr/local/bin/runtime-contract.test"} {
