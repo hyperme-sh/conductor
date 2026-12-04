@@ -49,7 +49,7 @@ jobs:
       - name: Package
         run: bash packaging/package.sh
       - name: Upload packages
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: hypermesh-conductor-linux
           path: dist/*
@@ -183,7 +183,7 @@ jobs:
       - name: Retain the qualified main candidate
         id: candidate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: conductor-runtime-candidate-${{ github.sha }}
           path: ${{ runner.temp }}/conductor-runtime-${{ github.run_id }}-${{ github.run_attempt }}/
