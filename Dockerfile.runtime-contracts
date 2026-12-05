@@ -2,5 +2,6 @@ FROM golang:1.27-bookworm
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
+# Only the Go packages the contract test compiles; never the whole checkout.
+COPY internal ./internal
 RUN CGO_ENABLED=0 go test -mod=readonly -c -o /out/runtime-contract.test ./internal/runtimeimage
