@@ -24,3 +24,10 @@ Visor's `packaging/nfpm.yaml` installs several binaries in one package. Once a C
 ```
 
 `packaging/package.sh` in Visor would set `CONDUCTOR_BIN` to the static `hypermesh-conductor-<arch>` binary from this repository's `dist/`. Alternatively the Visor package can depend on the `hypermesh-conductor` deb so the two packages upgrade separately. Either path uses the same `/usr/bin/conductor` location.
+
+## Build inputs for the runtime contract test
+
+`Dockerfile.runtime-contracts` copies only `go.mod`, `go.sum` and `internal/` into the
+build stage, which is all the runtime image contract test compiles; it no longer copies
+the whole checkout. The packager download in `.github/workflows/test.yml` is limited to
+HTTPS, including redirects.
