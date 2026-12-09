@@ -354,7 +354,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if leaseCtx.Err() != nil || !outcome.Known() {
 		command = "cancel"
 	}
-	finishCtx, finishCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Finalize even when the dispatch is canceled, retaining request-scoped values.
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
 	_, _ = h.Client.Check(finishCtx, token, s.Binding, s.Task, s.Operation, digest, command)
 }
