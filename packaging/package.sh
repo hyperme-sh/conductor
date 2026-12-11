@@ -86,12 +86,12 @@ for goarch in "${targets[@]}"; do
     echo "unexpected deb metadata for $deb: $got_deb_name $got_deb_arch $got_deb_home" >&2
     exit 1
   fi
-  if ! dpkg-deb -c "$deb" | grep -q ' ./usr/bin/conductor$'; then
+  deb_files=$(dpkg-deb -c "$deb")
+  if ! grep -q ' ./usr/bin/conductor$' <<<"$deb_files"; then
     echo "$deb does not install /usr/bin/conductor" >&2
     exit 1
   fi
   transport_unit=/usr/lib/systemd/system/conductor-wg-transport@.service
-  deb_files=$(dpkg-deb -c "$deb")
   grep -F " .$transport_unit" <<<"$deb_files" >/dev/null
   if command -v rpm >/dev/null 2>&1; then
     rpm_files=$(rpm -qpl "$rpm")
