@@ -34,7 +34,7 @@ HTTPS, including redirects.
 
 ## WireGuard fallback on Linux
 
-The optional `conductor-wg-transport@.service` instance supervises one dedicated WireGuard peer for Conductor. Provision the interface, peer, allowed IPs and mesh routes before starting it. Install Host's `hypermesh-wg-transport` helper at `/usr/bin/hypermesh-wg-transport` and make `wg` available on the service path. The helper runs separately from the unprivileged Conductor process. Both must use the network namespace containing the interface. For an isolated container, run the helper in that namespace.
+The optional `conductor-wg-transport@.service` instance supervises one dedicated WireGuard peer for Conductor. Provision the interface, peer, allowed IPs and mesh routes before starting it. Install the Host agent binary with the `wg-transport` subcommand at `/usr/local/bin/hypermesh-agent` and make `wg` available on the service path. The helper runs separately from the unprivileged Conductor process. Both must use the network namespace containing the interface. For an isolated container, run the helper in that namespace.
 
 For an interface named `wgconductor0`, create a root-owned `/etc/hypermesh/conductor/transport/wgconductor0.conf` with the assigned Gateway public key, its ordinary WireGuard endpoint and its HTTPS origin. The file contains no WireGuard private key.
 

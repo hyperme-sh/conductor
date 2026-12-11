@@ -6,7 +6,7 @@ Wants=network-online.target
 
 [Service]
 EnvironmentFile=/etc/hypermesh/conductor/transport/%i.conf
-ExecStart=/usr/bin/hypermesh-wg-transport --interface %I --peer ${PEER_PUBLIC_KEY} --udp-endpoint ${UDP_ENDPOINT} --gateway-url ${GATEWAY_URL}
+ExecStart=/usr/local/bin/hypermesh-agent wg-transport --interface %I --peer ${PEER_PUBLIC_KEY} --udp-endpoint ${UDP_ENDPOINT} --gateway-url ${GATEWAY_URL}
 Restart=on-failure
 RestartSec=5
 DynamicUser=yes
