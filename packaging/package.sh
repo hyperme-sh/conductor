@@ -86,11 +86,16 @@ for goarch in "${targets[@]}"; do
     echo "unexpected deb metadata for $deb: $got_deb_name $got_deb_arch $got_deb_home" >&2
     exit 1
   fi
-  if ! dpkg-deb -c "$deb" | grep -q ' ./usr/bin/conductor$'; then
+  deb_files=$(dpkg-deb -c "$deb")
+  if ! grep -q ' ./usr/bin/conductor$' <<<"$deb_files"; then
     echo "$deb does not install /usr/bin/conductor" >&2
     exit 1
   fi
+  transport_unit=/usr/lib/systemd/system/conductor-wg-transport@.service
+  grep -F " .$transport_unit" <<<"$deb_files" >/dev/null
   if command -v rpm >/dev/null 2>&1; then
+    rpm_files=$(rpm -qpl "$rpm")
+    grep -Fx "$transport_unit" <<<"$rpm_files" >/dev/null
     got_rpm=$(rpm -qp --queryformat '%{NAME} %{ARCH} %{URL}' "$rpm")
     if [[ "$got_rpm" != "hypermesh-conductor ${rpm_arch} https://github.com/hyperme-sh/conductor" ]]; then
       echo "unexpected rpm metadata for $rpm: $got_rpm" >&2

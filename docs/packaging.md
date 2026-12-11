@@ -31,3 +31,17 @@ Visor's `packaging/nfpm.yaml` installs several binaries in one package. Once a C
 build stage, which is all the runtime image contract test compiles; it no longer copies
 the whole checkout. The packager download in `.github/workflows/test.yml` is limited to
 HTTPS, including redirects.
+
+## WireGuard fallback on Linux
+
+The optional `conductor-wg-transport@.service` instance supervises one dedicated WireGuard peer for Conductor. Provision the interface, peer, allowed IPs and mesh routes before starting it. Install the Host agent binary with the `wg-transport` subcommand at `/usr/local/bin/hypermesh-agent` and make `wg` available on the service path. The helper runs separately from the unprivileged Conductor process. Both must use the network namespace containing the interface. For an isolated container, run the helper in that namespace.
+
+For an interface named `wgconductor0`, create a root-owned `/etc/hypermesh/conductor/transport/wgconductor0.conf` with the assigned Gateway public key, its ordinary WireGuard endpoint and its HTTPS origin. The file contains no WireGuard private key.
+
+```ini
+PEER_PUBLIC_KEY=<assigned Gateway public key>
+UDP_ENDPOINT=<Gateway hostname>:51820
+GATEWAY_URL=https://<Gateway hostname>
+```
+
+Start `conductor-wg-transport@wgconductor0.service`. Configure Conductor's normal model or AIuditor upstream with an address routed through that peer. The Gateway public endpoint must remain reachable outside the tunnel. The helper handles endpoint selection for that peer, including fallback to TCP 443. Conductor continues to enforce the configured upstream's application authentication and TLS policy.
