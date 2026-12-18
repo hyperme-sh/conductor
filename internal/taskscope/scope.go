@@ -13,8 +13,9 @@ type Owner struct {
 }
 type Binding struct {
 	Owner
-	Task       string
-	ModelLease string
+	Task           string
+	ModelLease     string
+	Project, Agent string
 }
 type key struct{}
 

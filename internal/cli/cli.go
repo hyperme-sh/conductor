@@ -237,6 +237,9 @@ func serveCmd(args []string, stdout, stderr io.Writer) int {
 	phoneInterface := fs.String("phone-interface", "", "provisioned mesh interface for phone TLS ingress")
 	agentPlane := fs.String("remote-agent-plane", "", "HTTPS Plane authority for enrolled remote agents")
 	agentInterface := fs.String("remote-agent-interface", "", "provisioned mesh interface for remote-agent TLS ingress")
+	agentProject := fs.String("remote-agent-project", "", "sponsor project bound to the model lease")
+	agentRoute := fs.String("remote-agent-route", "", "sponsor catalog route")
+	agentPlacement := fs.String("remote-agent-orchestrator", "", "internal placement HTTPS origin")
 	agentLease := fs.String("remote-agent-model-lease", "", "owner-provisioned shared model lease for remote agents")
 	agentGateway := fs.String("remote-agent-model-gateway", "", "HTTPS origin for the owner-provisioned model lease")
 	machinePlane := fs.String("machine-plane", "", "HTTPS Plane authority for machine prompt ingress (private socket only)")
@@ -330,7 +333,7 @@ func serveCmd(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	modelLease := machineingress.ModelLease{ID: *agentLease, Origin: strings.TrimSuffix(*agentGateway, "/"),
+	modelLease := machineingress.ModelLease{Project: *agentProject, Route: *agentRoute, Orchestrator: *agentPlacement, ID: *agentLease, Origin: strings.TrimSuffix(*agentGateway, "/"),
 		RenterKey: os.Getenv("CONDUCTOR_REMOTE_AGENT_RENTER_KEY")}
 	if *agentPlane != "" || *agentInterface != "" || modelLease != (machineingress.ModelLease{}) {
 		if !remoteAllowed(*agentPlane, *agentInterface) {

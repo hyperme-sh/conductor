@@ -35,6 +35,8 @@ type Accuracy struct {
 
 // StepRecord is one journal row. Token fields are nil when unmeasured.
 type StepRecord struct {
+	SponsorProject       string   `json:"sponsor_project,omitempty"`
+	SponsorAgent         string   `json:"sponsor_agent,omitempty"`
 	ReasoningTokens      *int     `json:"reasoning_tokens"`
 	Destination          string   `json:"destination,omitempty"`
 	ProviderHost         string   `json:"provider_host,omitempty"`
@@ -102,6 +104,8 @@ func (r StepRecord) Validate() error {
 }
 
 type wireRecord struct {
+	SponsorProject       string    `json:"sponsor_project,omitempty"`
+	SponsorAgent         string    `json:"sponsor_agent,omitempty"`
 	ReasoningTokens      *int      `json:"reasoning_tokens"`
 	Destination          string    `json:"destination,omitempty"`
 	ProviderHost         string    `json:"provider_host,omitempty"`
@@ -142,6 +146,7 @@ func (r StepRecord) Wire() wireRecord {
 		peak = r.InputTokens
 	}
 	return wireRecord{
+		SponsorProject: r.SponsorProject, SponsorAgent: r.SponsorAgent,
 		ReasoningTokens: r.ReasoningTokens, Destination: r.Destination, ProviderHost: r.ProviderHost,
 		Schema: SchemaStep, CountedInputTokens: r.CountedInputTokens, EstimatedInputTokens: r.EstimatedInputTokens, RecipeSHA256: r.RecipeSHA256,
 		TaskID:             r.TaskID,
@@ -318,6 +323,7 @@ func parseLine(line []byte, lineNo int) (StepRecord, error) {
 		return StepRecord{}, fmt.Errorf("journal line %d has a bad field", lineNo)
 	}
 	record := StepRecord{
+		SponsorProject: wire.SponsorProject, SponsorAgent: wire.SponsorAgent,
 		ReasoningTokens: wire.ReasoningTokens, Destination: wire.Destination, ProviderHost: wire.ProviderHost,
 		CountedInputTokens: wire.CountedInputTokens, EstimatedInputTokens: wire.EstimatedInputTokens, RecipeSHA256: wire.RecipeSHA256, TaskID: wire.TaskID, StepID: wire.StepID, JobClass: wire.JobClass, Tier: wire.Tier,
 		ModelID: wire.ModelID, Reason: wire.Reason, SuggestionTier: wire.SuggestionTier,

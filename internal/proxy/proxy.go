@@ -584,6 +584,14 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	stream := boolField(obj, "stream")
 	prelimHash, _ := hashBody(proto, prepared)
 	base := p.baseRecord(taskID, stepID, decision, tier.Model, prelimHash)
+	if scope := taskscope.From(r.Context()); scope != nil && scope.Project != "" {
+		if accountingURL == "" || tier.TaskTokenLimit <= 0 {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "sponsor route requires Plane accounting and a task token limit"})
+			return
+		}
+		base.SponsorProject = scope.Project
+		base.SponsorAgent = scope.Agent
+	}
 	base.Destination = "direct"
 	if tier.Gateway {
 		base.Destination = "gateway"

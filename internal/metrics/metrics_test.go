@@ -268,3 +268,17 @@ func TestJournalRotationBoundsDiskAndPreservesRecentRows(t *testing.T) {
 		t.Fatal(err, len(rows))
 	}
 }
+
+func TestSponsorAttributionRoundTrip(t *testing.T) {
+	record := row(nil)
+	record.SponsorProject = "fixture"
+	record.SponsorAgent = "851033c0-13b5-40d5-9d5a-fd3a22fd704e"
+	raw, err := json.Marshal(record.Wire())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := parseLine(raw, 1)
+	if err != nil || got.SponsorProject != record.SponsorProject || got.SponsorAgent != record.SponsorAgent || got.StepID != record.StepID {
+		t.Fatalf("lost sponsor attribution: %v %v", got, err)
+	}
+}

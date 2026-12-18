@@ -44,6 +44,8 @@ type Submission struct {
 	MaxOutput   int    `json:"max_output_tokens"`
 }
 type Fact struct {
+	Project          string  `json:"project_id,omitempty"`
+	Route            string  `json:"model_route,omitempty"`
 	ModelLease       string  `json:"model_lease_id,omitempty"`
 	MoneyCurrency    string  `json:"money_currency,omitempty"`
 	CallerDevice     string  `json:"caller_device_id,omitempty"`
@@ -65,12 +67,18 @@ type Fact struct {
 	State            string  `json:"state,omitempty"`
 }
 type ModelLease struct {
-	ID        string
-	Origin    string
-	RenterKey string
+	Project, Route, Orchestrator string
+	ID                           string
+	Origin                       string
+	RenterKey                    string
 }
 
 func (m ModelLease) Valid() bool {
+	if m.Project != "" || m.Route != "" || m.Orchestrator != "" {
+		if !validWorkerProject.MatchString(m.Project) || !validWorkerProject.MatchString(m.Route) || len(m.Route) > 64 || !ValidOrigin(m.Orchestrator) {
+			return false
+		}
+	}
 	return canonicalID(m.ID) && ValidOrigin(m.Origin) && m.RenterKey != "" &&
 		len(m.RenterKey) <= 4096 && !strings.ContainsAny(m.RenterKey, " \t\r\n")
 }
@@ -151,6 +159,10 @@ func (c Client) check(ctx context.Context, token string, b Binding, task, operat
 		kind = "remote-agent"
 		if c.ModelLease.ID != "" {
 			body["model_lease_id"] = c.ModelLease.ID
+			if c.ModelLease.Project != "" {
+				body["project_id"] = c.ModelLease.Project
+				body["model_route"] = c.ModelLease.Route
+			}
 		}
 	}
 	if c.remote() {
@@ -196,7 +208,7 @@ func (c Client) check(ctx context.Context, token string, b Binding, task, operat
 	if fact.Version != 1 || fact.Request != nonce || fact.Tenant != b.Tenant || fact.Bot != b.Bot || fact.Assignment != b.Assignment || fact.Session != b.Session || !canonicalID(fact.Owner) || !canonicalID(fact.Organization) || fact.Principal == "" || len(fact.Principal) > 512 || fact.Expires <= now || fact.Expires > now+11 {
 		return Fact{}, refused
 	}
-	if fact.ModelLease != c.ModelLease.ID {
+	if fact.ModelLease != c.ModelLease.ID || fact.Project != c.ModelLease.Project || fact.Route != c.ModelLease.Route {
 		return Fact{}, refused
 	}
 	if c.remote() {
@@ -271,6 +283,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(400)
 		return
 	}
+	lease := h.Client.ModelLease
+	if lease.Project != "" && s.Destination != lease.Route {
+		fail(403)
+		return
+	}
 	// Hash the exact submitted bytes. The owner task commits this digest before
 	// delivery; no language-dependent JSON canonicalization is assumed.
 	sum := sha256.Sum256(raw)
@@ -281,6 +298,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		fail(403)
 		return
+	}
+	if lease.Project != "" {
+		if lease.placed(ctx, fact, h.Client.HTTP) {
+			prev := fact
+			renew, stop := context.WithDeadline(ctx, time.Unix(0, int64(prev.Expires*1e9)))
+			fact, e = h.Client.Check(renew, token, s.Binding, s.Task, s.Operation, digest, "check")
+			stop()
+			if !sameIdentity(prev, fact) || !time.Now().Before(time.Unix(0, int64(prev.Expires*1e9))) {
+				e = refused
+			}
+		} else {
+			e = refused
+		}
+		if e != nil {
+			finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer stop()
+			_, _ = h.Client.Check(finish, token, s.Binding, s.Task, s.Operation, digest, "cancel")
+			fail(503)
+			return
+		}
 	}
 	if h.Authenticated != nil && !h.Authenticated(w, r) {
 		// Admission is consumed even if the shared connection pool is full.
@@ -331,7 +368,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Renewals only extend the short current-authority check inside the fixed
 	// five-minute operation bound. They never permit another dispatch.
 	body, _ := json.Marshal(map[string]any{"model": s.Destination, "messages": []map[string]string{{"role": "user", "content": s.Prompt}}, "max_tokens": s.MaxOutput})
-	local, _ := http.NewRequestWithContext(taskscope.With(leaseCtx, taskscope.Binding{Owner: taskscope.Owner{Tenant: fact.Tenant, Organization: fact.Organization, Owner: fact.Owner}, Task: fact.Task, ModelLease: fact.ModelLease}), "POST", "http://localhost/v1/chat/completions", bytes.NewReader(body))
+	local, _ := http.NewRequestWithContext(taskscope.With(leaseCtx, taskscope.Binding{Owner: taskscope.Owner{Tenant: fact.Tenant, Organization: fact.Organization, Owner: fact.Owner}, Task: fact.Task, ModelLease: fact.ModelLease, Project: fact.Project, Agent: fact.CallerDevice}), "POST", "http://localhost/v1/chat/completions", bytes.NewReader(body))
 	local.Header.Set("Content-Type", "application/json")
 	local.Header.Set("X-Conductor-Task", s.Task)
 	local.Header.Set("X-Conductor-Step", s.Operation)
