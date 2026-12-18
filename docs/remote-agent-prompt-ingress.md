@@ -29,3 +29,22 @@ gateway at `HTTPS_ORIGIN/v1` with gateway enforcement and passthrough authentica
 Plane must confirm the same lease when starting and renewing an operation.
 Conductor uses its configured renter credential and the admitted lease for
 gateway dispatch. A request that loses or changes the lease cannot reach the gateway.
+
+### Sponsor project
+
+For two workers sharing one lease, configure the same project, exact catalog
+destination and internal HTTPS picker with `--remote-agent-project`,
+`--remote-agent-route` and `--remote-agent-orchestrator`. Supply all three
+together with the lease flags. Configure Plane accounting, counted input,
+a task token limit and the durable proxy journal. Each worker uses its own
+enrollment, task and operation. Plane owns the current grant, reservation,
+deduplication and expiry. The proxy records the project and enrolled device
+alongside the task and operation. Unknown outcomes retain the reserved charge.
+
+The [placement design](https://github.com/hyperme-sh/hypermesh-docs/blob/main/design/orchestrator-v1-agent-routing.md)
+keeps prompt submission in Conductor. The proposed existing-host contract
+posts only operation_id, project_id, target (`hypermesh_host`), device_id,
+model_lease_id and model_route to `/v1/placements`. A 200 response must
+confirm those exact fields. The picker never receives prompt or credential
+material. Until the picker implements this contract, sponsor runs refuse
+dispatch. A fresh Plane check follows placement and precedes AIuditor.

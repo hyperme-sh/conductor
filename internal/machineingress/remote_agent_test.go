@@ -136,3 +136,115 @@ func TestRemoteAgentModelLeaseDispatch(t *testing.T) {
 		})
 	}
 }
+
+func TestSponsorConcurrentIsolation(t *testing.T) {
+	s := submission()
+	s.Enrollment = uuid.NewString()
+	other := s
+	other.Device, other.Enrollment, other.Operation, other.Task = uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	lease := ModelLease{ID: uuid.NewString(), Project: "squad", Route: s.Destination, Origin: "https://gateway.example", RenterKey: "private"}
+	owner, org, host := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	both := make(chan struct{}, 2)
+	revoked := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/placements" {
+			if r.Header.Get("Authorization") != "" || r.Header.Get("X-Api-Key") != "" {
+				t.Error("placement received credentials")
+			}
+			var p placement
+			if json.NewDecoder(r.Body).Decode(&p) != nil || p.Lease != lease.ID || p.Project != "squad" || p.Route != s.Destination {
+				t.Error("wrong placement")
+			}
+			_ = json.NewEncoder(w).Encode(p)
+			return
+		}
+		var q map[string]string
+		var raw map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&raw)
+		q = map[string]string{}
+		for k, v := range raw {
+			q[k], _ = v.(string)
+		}
+		if q["model_route"] != lease.Route || q["project_id"] != lease.Project {
+			t.Error("missing sponsor scope")
+		}
+		if q["device_id"] == s.Device && q["command"] == "check" {
+			select {
+			case <-revoked:
+				w.WriteHeader(403)
+				return
+			default:
+			}
+		}
+		state := "active"
+		if q["command"] == "cancel" {
+			state = "unknown"
+		}
+		_ = json.NewEncoder(w).Encode(Fact{Version: 1, Request: q["request_id"], Tenant: s.Tenant, Bot: s.Bot, Assignment: s.Assignment, Session: s.Session, Operation: q["operation_id"], Task: q["task_id"], Digest: q["request_sha256"], Owner: owner, Organization: org, Device: host, Principal: "owner", CallerDevice: q["device_id"], CallerEnrollment: q["enrollment_id"], Expires: float64(time.Now().Unix()) + 8, State: state, ModelLease: lease.ID, Project: lease.Project, Route: lease.Route})
+	}))
+	defer server.Close()
+	lease.Orchestrator = server.URL
+	h, err := New(Client{Origin: server.URL, HTTP: server.Client(), RemoteAgent: true, ModelLease: lease}, s.Tenant, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scope := taskscope.From(r.Context())
+		if scope == nil || scope.Project != "squad" {
+			t.Error("lost project")
+			return
+		}
+		both <- struct{}{}
+		select {
+		case <-r.Context().Done():
+			w.WriteHeader(408)
+		case <-release:
+			w.WriteHeader(204)
+		}
+	}), "X-Proxy", func() string { return "fixture" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit := func(v Submission) <-chan int {
+		out := make(chan int, 1)
+		go func() {
+			raw, _ := json.Marshal(v)
+			req := httptest.NewRequest("POST", "/v1/remote-agent/prompt-submit", bytes.NewReader(raw))
+			req.Header.Set("Authorization", "Bearer hm_rag_fixture")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			out <- w.Code
+		}()
+		return out
+	}
+	wrong := s
+	wrong.Destination = "wrong"
+	if <-submit(wrong) != 403 {
+		t.Fatal("wrong route admitted")
+	}
+	a, b := submit(s), submit(other)
+	timeout := time.After(6 * time.Second)
+	for range 2 {
+		select {
+		case <-both:
+		case <-timeout:
+			close(release)
+			t.Fatal("missing concurrent dispatch")
+		}
+	}
+	close(revoked)
+	select {
+	case status := <-a:
+		if status != 408 {
+			t.Error(status)
+		}
+	case <-timeout:
+		t.Error("revocation ignored")
+	}
+	close(release)
+	select {
+	case status := <-b:
+		if status != 204 {
+			t.Error(status)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("second run stalled")
+	}
+}

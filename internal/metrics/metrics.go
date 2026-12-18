@@ -35,6 +35,8 @@ type Accuracy struct {
 
 // StepRecord is one journal row. Token fields are nil when unmeasured.
 type StepRecord struct {
+	SponsorProject       string   `json:"sponsor_project,omitempty"`
+	SponsorAgent         string   `json:"sponsor_agent,omitempty"`
 	ReasoningTokens      *int     `json:"reasoning_tokens"`
 	Destination          string   `json:"destination,omitempty"`
 	ProviderHost         string   `json:"provider_host,omitempty"`
