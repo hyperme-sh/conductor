@@ -1,12 +1,11 @@
 package machineingress
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
-	"net"
-	"net/http"
+
 	"reflect"
 	"time"
 
@@ -156,28 +155,29 @@ func (r WorkerRun) run(ctx context.Context, check grantCheck, broker workerBroke
 // RunWorker sends only bounded instructions over an owner-controlled local
 // socket. The machine credential is confined to Plane.
 func (c Client) RunWorker(ctx context.Context, token, socket string, r WorkerRun) (WorkerProgress, error) {
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return localtransport.DialContext(ctx, socket)
-	}}
-	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return r.run(ctx, func(ctx context.Context, q WorkerGrantRequest) (WorkerGrantView, error) {
 		return c.ReadWorkerGrant(ctx, token, q)
 	}, func(ctx context.Context, command string, step workerStep) (WorkerProgress, error) {
-		body, _ := json.Marshal(step)
-		req, err := http.NewRequestWithContext(ctx, "POST", "http://worker.local/v1/worker/"+command, bytes.NewReader(body))
+		conn, err := localtransport.DialContext(ctx, socket)
 		if err != nil {
 			return WorkerProgress{}, refused
 		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := client.Do(req)
-		if err != nil {
+		defer conn.Close()
+		stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+		defer stop()
+		if ctx.Err() != nil {
 			return WorkerProgress{}, refused
 		}
-		defer resp.Body.Close()
-		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
+		msg := struct {
+			Command string     `json:"command"`
+			Step    workerStep `json:"step"`
+		}{command, step}
+		if json.NewEncoder(conn).Encode(msg) != nil {
+			return WorkerProgress{}, refused
+		}
+		raw, err := bufio.NewReader(io.LimitReader(conn, 4097)).ReadBytes('\n')
 		var result WorkerProgress
-		if err != nil || resp.StatusCode != 200 || len(raw) > 4096 || capabilitydispatch.Decode(raw, &result) != nil {
+		if err != nil || len(raw) > 4096 || capabilitydispatch.Decode(raw, &result) != nil {
 			return WorkerProgress{}, refused
 		}
 		return result, nil

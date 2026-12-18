@@ -19,8 +19,10 @@ contains the existing WorkerScope and one of these selections.
 
 ## Private broker contract
 
-The ACA Job broker must implement POST /v1/worker/lookup and /v1/worker/submit
-on the private socket before enabling this command. It receives the scoped
+The ACA Job broker must implement one newline-delimited JSON exchange
+per verified local socket connection before enabling this command. Read
+`command` (lookup or submit) and `step`. Return one WorkerProgress JSON line
+of at most 4096 bytes including the newline. It receives the scoped
 action, source task, workspace, 256 MiB scratch ceiling, operation ID and
 deadline. It owns credentials and scratch cleanup. Validate the current
 unattended grant and generation at commit. Stop on disconnect, pause, revoke
