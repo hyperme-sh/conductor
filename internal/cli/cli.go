@@ -61,6 +61,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return continuePlanCmd(args[1:], os.Stdin, stdout, stderr)
 	case "coding-run":
 		return codingRunCmd(args[1:], os.Stdin, stdout, stderr)
+	case "worker-run":
+		return workerRunCmd(args[1:], os.Stdin, stdout, stderr)
 	case "worker-grant":
 		return workerGrantCmd(args[1:], os.Stdin, stdout, stderr)
 	case "permission-dream":
