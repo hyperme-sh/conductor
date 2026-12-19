@@ -7,7 +7,11 @@ import sys
 WORKFLOW = Path(__file__).resolve().parents[1] / "workflows" / "test.yml"
 FORBIDDEN = re.compile(r"\$repository:(?:test|prod)\b")
 REQUIRED_LATEST = re.compile(r"\$repository:latest\b")
-REQUIRED_SHA = re.compile(r"\$repository:sha-\$GITHUB_SHA\b")
+REQUIRED_SHA_TAG = re.compile(r'sha_tag="\$repository:sha-\$GITHUB_SHA"')
+REQUIRED_SHA_IMMUTABLE = re.compile(
+    r"docker pull \"\$sha_tag\".*different bytes|skipping sha push",
+    re.DOTALL,
+)
 
 
 def check_workflow(path: Path) -> int:
@@ -24,8 +28,11 @@ def check_workflow(path: Path) -> int:
     if not REQUIRED_LATEST.search(publish):
         print(f"{path}: publish-runtime must push :latest")
         failed = True
-    if not REQUIRED_SHA.search(publish):
-        print(f"{path}: publish-runtime must push sha-$GITHUB_SHA")
+    if not REQUIRED_SHA_TAG.search(publish):
+        print(f"{path}: publish-runtime must define sha-$GITHUB_SHA tag")
+        failed = True
+    if not REQUIRED_SHA_IMMUTABLE.search(publish):
+        print(f"{path}: publish-runtime must guard immutable sha-$GITHUB_SHA on rerun")
         failed = True
     return int(failed)
 

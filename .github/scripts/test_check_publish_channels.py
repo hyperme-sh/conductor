@@ -16,7 +16,22 @@ class PublishChannelTests(unittest.TestCase):
         publish = text.split("publish-runtime:", 1)[1]
         self.assertIsNone(CHECKER["FORBIDDEN"].search(publish))
         self.assertIsNotNone(CHECKER["REQUIRED_LATEST"].search(publish))
-        self.assertIsNotNone(CHECKER["REQUIRED_SHA"].search(publish))
+        self.assertIsNotNone(CHECKER["REQUIRED_SHA_TAG"].search(publish))
+        self.assertIsNotNone(CHECKER["REQUIRED_SHA_IMMUTABLE"].search(publish))
+
+    def test_checker_requires_sha_rerun_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workflow = Path(directory) / "test.yml"
+            workflow.write_text(
+                "publish-runtime:\n"
+                "  steps:\n"
+                "    - run: |\n"
+                "        sha_tag=\"$repository:sha-$GITHUB_SHA\"\n"
+                "        docker push \"$sha_tag\"\n"
+                "        docker push $repository:latest\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(CHECKER["check_workflow"](workflow), 1)
 
     def test_checker_flags_forbidden_tags(self):
         with tempfile.TemporaryDirectory() as directory:

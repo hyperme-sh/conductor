@@ -246,8 +246,19 @@ jobs:
             echo 'Superseded main revision; leaving latest unchanged.'
             exit 0
           fi
-          docker tag "$image_id" "$repository:sha-$GITHUB_SHA"
-          docker push "$repository:sha-$GITHUB_SHA"
+          sha_tag="$repository:sha-$GITHUB_SHA"
+          existing_id=""
+          if existing_id=$(docker pull "$sha_tag" 2>/dev/null && docker image inspect "$sha_tag" --format '{{.Id}}'); then
+            if [[ "$existing_id" == "$image_id" ]]; then
+              echo "Immutable sha tag already points at the qualified image; skipping sha push."
+            else
+              echo "Immutable sha tag $sha_tag already exists with different bytes ($existing_id vs $image_id)." >&2
+              exit 1
+            fi
+          else
+            docker tag "$image_id" "$sha_tag"
+            docker push "$sha_tag"
+          fi
           docker tag "$image_id" "$repository:latest"
           docker push "$repository:latest"
       - name: Remove the downloaded runtime candidate
