@@ -229,7 +229,7 @@ jobs:
           image="$repository:build-$GITHUB_RUN_ID-$attempt"
           export DOCKER_CONFIG=$(mktemp -d)
           cleanup() {
-            docker image rm "$repository:test" "$image" >/dev/null 2>&1 || true
+            docker image rm "$repository:latest" "$repository:sha-$GITHUB_SHA" "$image" >/dev/null 2>&1 || true
             rm -rf -- "$DOCKER_CONFIG"
           }
           trap cleanup EXIT
@@ -243,11 +243,13 @@ jobs:
             -H 'Accept: application/vnd.github+json' \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/main" | jq -er '.object.sha')
           if [[ "$current" != "$GITHUB_SHA" ]]; then
-            echo 'Superseded main revision; leaving the TEST channel unchanged.'
+            echo 'Superseded main revision; leaving latest unchanged.'
             exit 0
           fi
-          docker tag "$image_id" "$repository:test"
-          docker push "$repository:test"
+          docker tag "$image_id" "$repository:sha-$GITHUB_SHA"
+          docker push "$repository:sha-$GITHUB_SHA"
+          docker tag "$image_id" "$repository:latest"
+          docker push "$repository:latest"
       - name: Remove the downloaded runtime candidate
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/conductor-publication-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

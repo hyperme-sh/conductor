@@ -254,8 +254,9 @@ container architecture is claimed by this pilot.
 The successful default-branch runtime job retains the tested image as a
 `conductor-runtime-candidate-<revision>` artifact. Its `candidate.json` records
 the source revision, package version, platform, image ID, run and archive
-SHA-256. The automatic moving TEST channel remains the deployment path for TEST.
-Stable publication requires separate approval for the exact candidate.
+SHA-256. Publication updates `ghcr.io/hyperme-sh/conductor/runtime:latest` and
+an immutable `sha-<revision>` tag; semver `vX.Y.Z` tags are not created on
+`main` push. Stable publication requires separate approval for the exact candidate.
 
 ### New-task recipe allowance preview (disabled by default)
 
