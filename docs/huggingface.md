@@ -31,7 +31,7 @@ Artifact identity includes Hub repository, requested revision, resolved commit,
 file digest manifest, tokenizer revision, format and quantization. Route capability
 records also bind model identity, runtime revision and protocol. A tag must resolve
 to a concrete commit before download verification. Record exact artifacts while
-running TEST services continue tracking their moving deployment channels.
+running TEST services continue tracking each publisher's `latest` tag.
 A safetensors artifact does not establish TGI/vLLM/TEI compatibility without the
 matching architecture/runtime capability; GGUF likewise requires a compatible
 llama.cpp-class runtime. Unknown capabilities fail before dispatch.
