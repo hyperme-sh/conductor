@@ -20,3 +20,7 @@ jobs:
         run: python3 .github/scripts/test_check_image_tags.py
       - name: Check repository image declarations
         run: python3 .github/scripts/check-image-tags.py
+      - name: Check runtime publication channels
+        run: |
+          python3 .github/scripts/test_check_publish_channels.py
+          python3 .github/scripts/check-publish-channels.py
