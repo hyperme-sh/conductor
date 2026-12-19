@@ -230,6 +230,7 @@ jobs:
           export DOCKER_CONFIG=$(mktemp -d)
           cleanup() {
             docker image rm "$repository:latest" "$repository:sha-$GITHUB_SHA" "$image" >/dev/null 2>&1 || true
+            rm -f -- "${pull_err:-}"
             rm -rf -- "$DOCKER_CONFIG"
           }
           trap cleanup EXIT
@@ -247,18 +248,26 @@ jobs:
             exit 0
           fi
           sha_tag="$repository:sha-$GITHUB_SHA"
-          existing_id=""
-          if existing_id=$(docker pull "$sha_tag" 2>/dev/null && docker image inspect "$sha_tag" --format '{{.Id}}'); then
+          pull_err=$(mktemp)
+          if docker pull "$sha_tag" >/dev/null 2>"$pull_err"; then
+            existing_id=$(docker image inspect "$sha_tag" --format '{{.Id}}')
             if [[ "$existing_id" == "$image_id" ]]; then
               echo "Immutable sha tag already points at the qualified image; skipping sha push."
             else
               echo "Immutable sha tag $sha_tag already exists with different bytes ($existing_id vs $image_id)." >&2
+              rm -f -- "$pull_err"
               exit 1
             fi
-          else
+          elif grep -qiE 'manifest unknown|name unknown|not found|does not exist' "$pull_err"; then
             docker tag "$image_id" "$sha_tag"
             docker push "$sha_tag"
+          else
+            cat "$pull_err" >&2
+            echo 'Failed to verify existing immutable sha tag; refusing to publish.' >&2
+            rm -f -- "$pull_err"
+            exit 1
           fi
+          rm -f -- "$pull_err"
           docker tag "$image_id" "$repository:latest"
           docker push "$repository:latest"
       - name: Remove the downloaded runtime candidate

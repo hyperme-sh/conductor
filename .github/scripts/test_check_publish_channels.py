@@ -33,6 +33,22 @@ class PublishChannelTests(unittest.TestCase):
             )
             self.assertEqual(CHECKER["check_workflow"](workflow), 1)
 
+    def test_checker_rejects_combined_pull_and_inspect_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workflow = Path(directory) / "test.yml"
+            workflow.write_text(
+                "publish-runtime:\n"
+                "  steps:\n"
+                "    - run: |\n"
+                "        sha_tag=\"$repository:sha-$GITHUB_SHA\"\n"
+                "        if existing_id=$(docker pull \"$sha_tag\" && docker image inspect \"$sha_tag\" --format '{{.Id}}'); then\n"
+                "          skipping sha push\n"
+                "        fi\n"
+                "        docker push $repository:latest\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(CHECKER["check_workflow"](workflow), 1)
+
     def test_checker_flags_forbidden_tags(self):
         with tempfile.TemporaryDirectory() as directory:
             workflow = Path(directory) / "test.yml"
