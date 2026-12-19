@@ -30,10 +30,8 @@ def check_workflow(path: Path) -> int:
     return int(failed)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = argv if argv is not None else sys.argv[1:]
-    path = Path(args[0]) if args else WORKFLOW
-    return check_workflow(path)
+def main() -> int:
+    return check_workflow(WORKFLOW)
 
 
 if __name__ == "__main__":
