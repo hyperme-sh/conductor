@@ -3,9 +3,9 @@ package cli
 import (
 	"context"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"io"
 	"os"
-	"runtime"
 	"time"
 
 	"github.com/hyperme-sh/hypermesh-conductor/internal/aiuditor"
@@ -15,7 +15,7 @@ import (
 )
 
 func squadMCP(args []string, stderr io.Writer) int {
-	if len(args) != 1 || runtime.GOOS != "linux" {
+	if len(args) != 1 {
 		fmt.Fprintln(stderr, "usage: conductor squad-mcp CONFIG (Linux, private grant pipe at fd 3)")
 		return 2
 	}
@@ -27,18 +27,12 @@ func squadMCP(args []string, stderr io.Writer) int {
 	if err != nil {
 		return 1
 	}
-	pipe := os.NewFile(3, "owner-grant")
-	if pipe == nil {
+	pipe, err := grantPipe(3, time.Now().Add(10*time.Second))
+	if err != nil {
 		return 1
 	}
-	info, err := pipe.Stat()
-	if err != nil || info.Mode()&os.ModeNamedPipe == 0 {
-		pipe.Close()
-		return 1
-	}
-	timer := time.AfterFunc(10*time.Second, func() { pipe.Close() })
 	access, err := squadtool.NewOwner(pipe, os.Getenv(aiuditor.ServiceTenantEnv), stderr)
-	timer.Stop()
+
 	pipe.Close()
 	if err != nil {
 		return 1
@@ -48,4 +42,24 @@ func squadMCP(args []string, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// grantPipe takes ownership of the inherited descriptor. Go checks O_NONBLOCK
+// when wrapping an fd to decide whether to register it with the poller.
+func grantPipe(fd int, deadline time.Time) (*os.File, error) {
+	var stat unix.Stat_t
+	if unix.Fstat(fd, &stat) != nil || stat.Mode&unix.S_IFMT != unix.S_IFIFO || unix.SetNonblock(fd, true) != nil {
+		unix.Close(fd)
+		return nil, squadtool.ErrDenied
+	}
+	pipe := os.NewFile(uintptr(fd), "owner-grant")
+	if pipe == nil {
+		unix.Close(fd)
+		return nil, squadtool.ErrDenied
+	}
+	if err := pipe.SetReadDeadline(deadline); err != nil {
+		pipe.Close()
+		return nil, err
+	}
+	return pipe, nil
 }
