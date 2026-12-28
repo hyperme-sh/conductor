@@ -53,6 +53,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "squad-mcp":
+		return squadMCP(args[1:], stderr)
 	case "business-tool":
 		return businessToolCmd(args[1:], os.Stdin, stdout, stderr)
 	case "machine-context", "machine-prompt":

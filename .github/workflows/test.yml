@@ -26,6 +26,28 @@ jobs:
           ldd conductor > /tmp/ldd.txt 2>&1 || true
           grep -q 'not a dynamic executable' /tmp/ldd.txt
 
+  squad-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        client: ["1.30.0", "2.4.0"]
+    container:
+      image: golang:1.26-bookworm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the synthetic stdio contract
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-venv
+          python3 -m venv /tmp/client
+          /tmp/client/bin/pip install "mcp==${{ matrix.client }}"
+          go test -buildvcs=false -c -o /tmp/peer ./internal/squadtool
+          /tmp/client/bin/python .github/scripts/squad_client.py /tmp/peer
+
   packages:
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     container:
