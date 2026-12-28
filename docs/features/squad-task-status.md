@@ -12,7 +12,24 @@ with the original binding and return a bounded response. Keep session credential
 authority fields and transport configuration outside model arguments and logs.
 Refusals cannot trigger another route. The adapter records operation and outcome.
 
-This package has synthetic unit coverage only. It is not registered on a listener.
-The next step is to bind authenticated runtime sessions to Plane and the current
-policy and budget providers, then expose discovery and invocation on the negotiated
-MCP transport. Existing profiles remain unchanged. Code Mode is separate.
+## Session host
+
+Run `conductor squad-mcp CONFIG` as a dedicated Linux child of the trusted
+owner launcher. Use the existing HTTP AIuditor configuration and matching
+service tenant. Supply one bounded JSON grant over an inherited private pipe
+on fd 3 and close the writer. Keep it out of arguments, profiles and logs.
+The launcher must take the Plane HTTPS origin, bearer, tenant, selected route,
+read allowance and expiry from the authenticated session. Only issue a grant
+for an owner with forum:read. See Grant and Scope in internal/squadtool/owner.go.
+The request is the original Plane assignment. The task ID is the admission
+correlation ID. Never source grant fields from MCP input.
+
+The Go MCP SDK negotiates stdio and handles cancellation. Each admitted attempt
+spends one read even on refusal. Plane checks current authority on every read.
+An exhausted or expired grant hides the tool. Close the child to revoke local
+access or return to the existing profile. Reconnect requires a new grant.
+The host opens no network listener. Code Mode stays unavailable.
+
+PR CI uses in-memory MCP and synthetic Plane responses. Client SDK major
+compatibility and cross-service qualification are tracked in
+[Spanopticon](https://github.com/hyperme-sh/spanopticon/pull/304).

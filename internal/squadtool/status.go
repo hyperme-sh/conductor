@@ -43,9 +43,10 @@ type Access interface {
 }
 
 type BoundRead struct {
-	TaskID  uuid.UUID
-	Routing aiuditor.Routing
-	Read    func(context.Context) ([]byte, error)
+	Selected aiuditor.Candidate
+	TaskID   uuid.UUID
+	Routing  aiuditor.Routing
+	Read     func(context.Context) ([]byte, error)
 }
 
 type Adapter struct {
@@ -93,10 +94,10 @@ func (a Adapter) Call(ctx context.Context, name string, args json.RawMessage) (S
 	}
 	body, _ := json.Marshal(fields)
 	verdict, err := a.Review.Review(ctx, aiuditor.Envelope{
-		Routing: bound.Routing, Request: aiuditor.Request{Protocol: "mcp", Method: "tools/call", Path: Name, Body: body},
+		Selected: bound.Selected, Metadata: []aiuditor.Candidate{bound.Selected}, Routing: bound.Routing, Request: aiuditor.Request{Protocol: "mcp", Method: "tools/call", Path: Name, Body: body},
 	})
 	defer verdict.Release()
-	if err != nil || verdict.Action != aiuditor.Allow || verdict.Route != nil || len(verdict.AllowedModels) > 0 || ctx.Err() != nil {
+	if err != nil || verdict.Action != aiuditor.Allow || !routeAllowed(bound.Selected, verdict) || ctx.Err() != nil {
 		return Status{}, ErrDenied
 	}
 	raw, err := bound.Read(ctx)
@@ -120,4 +121,11 @@ func (a Adapter) Call(ctx context.Context, name string, args json.RawMessage) (S
 	}
 	outcome = "success"
 	return result, nil
+}
+
+func routeAllowed(selected aiuditor.Candidate, v aiuditor.Verdict) bool {
+	if selected.ModelID == "" {
+		return v.Route == nil && len(v.AllowedModels) == 0
+	}
+	return v.Route != nil && len(v.AllowedModels) == 1 && v.AllowedModels[0] == selected.ModelID
 }
