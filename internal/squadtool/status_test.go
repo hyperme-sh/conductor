@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -90,6 +91,8 @@ func TestNoReplayOrFallback(t *testing.T) {
 		}
 	}
 	for _, f := range []*fixture{
+		{action: aiuditor.Allow, reply: strings.Replace(output, "task_id", "Task_ID", 1)},
+		{action: aiuditor.Allow, reply: output[:len(output)-1] + `,"STATUS":"completed"}`},
 		{action: aiuditor.Allow, reply: output[:len(output)-1] + `,"payload":"extra"}`},
 		{action: aiuditor.Allow, reply: `{"version":1,"task_id":"other","status":"queued","desired":"running"}`},
 		{action: aiuditor.Allow, failure: errors.New("private upstream message")},

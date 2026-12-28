@@ -106,8 +106,14 @@ func (a Adapter) Call(ctx context.Context, name string, args json.RawMessage) (S
 	if err != nil || ctx.Err() != nil || len(raw) > 4096 {
 		return Status{}, ErrUnavailable
 	}
+	// Struct decoding alone accepts case-insensitive aliases.
+	var keys map[string]json.RawMessage
+	if capabilitydispatch.Decode(raw, &keys) != nil || len(keys) != 4 ||
+		keys["version"] == nil || keys["task_id"] == nil || keys["status"] == nil || keys["desired"] == nil {
+		return Status{}, ErrUnavailable
+	}
 	var result Status
-	if capabilitydispatch.Decode(raw, &result) != nil || result.Version != 1 || result.TaskID != bound.TaskID.String() ||
+	if json.Unmarshal(raw, &result) != nil || result.Version != 1 || result.TaskID != bound.TaskID.String() ||
 		!slices.Contains([]string{"queued", "delivered", "completed", "cancelled", "failed", "unknown"}, result.Status) ||
 		!slices.Contains([]string{"running", "paused", "stopped"}, result.Desired) {
 		return Status{}, ErrUnavailable
