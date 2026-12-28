@@ -30,6 +30,9 @@ An exhausted or expired grant hides the tool. Close the child to revoke local
 access or return to the existing profile. Reconnect requires a new grant.
 The host opens no network listener. Code Mode stays unavailable.
 
-PR CI uses in-memory MCP and synthetic Plane responses. Client SDK major
-compatibility and cross-service qualification are tracked in
+PR CI uses in-memory MCP and synthetic Plane responses. Separate Python
+environments run MCP 1.30.0 and 2.4.0 against the same Go stdio test peer.
+Each prints the negotiated wire revision and checks discovery, a scoped read
+and refusal of a different task. The fixture is absent from the shipped binary.
+Cross-service qualification stays in
 [Spanopticon](https://github.com/hyperme-sh/spanopticon/pull/304).

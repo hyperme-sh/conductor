@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -105,4 +106,21 @@ func TestPlaneSession(t *testing.T) {
 	if routeAllowed(g.Selected, v) {
 		t.Fatal("changed route")
 	}
+}
+
+// Only the CI contract driver starts this synthetic stdio peer. Never
+// include a fixture mode in the shipped command.
+func TestStdioPeer(t *testing.T) {
+	if os.Getenv("SQUAD_STDIO_FIXTURE") != "1" {
+		t.Skip("standalone contract peer")
+	}
+	f := &fixture{action: aiuditor.Allow, reply: output}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	err := (Adapter{f, f}).Serve(ctx, &mcp.StdioTransport{})
+	cancel()
+	// Keep the test runner's summary off the JSON-RPC stream.
+	if err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
 }
