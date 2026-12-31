@@ -49,15 +49,19 @@ Allow and reroute verdicts may include a `flags` array (category, severity,
 user-safe explanation, stable `flag_id`). Production decoding validates known
 verdict fields, ignores unknown fields, deduplicates flags by category and
 `rule_id` when merging harness output, and the proxy forwards them on
-`X-Conductor-AIuditor-Flags`. See
+`X-Conductor-AIuditor-Flags`. Unknown verdict properties are additive only: new
+restrictions use `action: "deny"`; new fields must not block without that. See
 [content-review](features/content-review.md) and
 [hyperme-sh/docs design/aiuditor-content-review.md](https://github.com/hyperme-sh/docs/blob/main/design/aiuditor-content-review.md).
 
-The default review timeout is six seconds. AIuditor derives its per-review
-deadline as one second less than Conductor's `timeout_seconds` (minimum four
-seconds). Config load rejects `timeout_seconds` at five or below so Conductor
-does not time out before AIuditor finishes. If AIuditor's deadline is raised (up
-to thirty seconds), raise Conductor's timeout by the same margin.
+The default Conductor review HTTP timeout is six seconds
+(`aiuditor.timeout_seconds`). Conductor does not pass this to AIuditor. Config
+load rejects `timeout_seconds` at five or below. AIuditor's model-review
+deadline is configured on the service (`AIUDITOR_REVIEW_DEADLINE_SECONDS`,
+default four seconds, capped by `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS`,
+default six seconds). Operators keep Conductor's timeout above that effective
+deadline and raise Conductor and AIuditor settings together when extending
+deadlines (up to thirty seconds on AIuditor).
 
 The in-process stub and direct `aiuditor.HTTP` adapter remain explicit unit/legacy
 fixtures. The CLI and a proxy built from HTTP configuration select
