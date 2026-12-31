@@ -19,7 +19,7 @@ func TestOptionalDecision(t *testing.T) {
 			t.Setenv(aiuditor.ServiceTenantEnv, tenant)
 			t.Setenv("CONDUCTOR_AI_SERVICE_TOKEN", "synthetic")
 			var calls atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				if r.Header.Get("Authorization") != "Bearer synthetic" || r.Header.Get("X-Tenant-ID") != tenant || r.URL.Path != "/internal/v1/decisions" {
 					t.Error("identity or path")
@@ -39,7 +39,7 @@ func TestOptionalDecision(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("CONDUCTOR_AI_SERVICE_URL", server.URL)
-			op := routeOperation{task: uuid.NewString(), step: "s1"}
+			op := routeOperation{transport: server.Client().Transport, task: uuid.NewString(), step: "s1"}
 			for i := 0; i < 2; i++ {
 				got := op.suggestion(context.Background(), "chat", false, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}})
 				if (status == "suggested" && got != "a") || (status != "suggested" && got != "") {
@@ -57,22 +57,23 @@ type adviceTransport func(*http.Request) (*http.Response, error)
 
 func (f adviceTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestLocalOnlySkipsRemoteAdvice(t *testing.T) {
+func TestDecisionDestination(t *testing.T) {
 	t.Setenv(aiuditor.ServiceTenantEnv, uuid.NewString())
 	t.Setenv("CONDUCTOR_AI_SERVICE_TOKEN", "fixture")
-	t.Setenv("CONDUCTOR_AI_SERVICE_URL", "https://remote.invalid")
-	previous := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = previous })
-	http.DefaultTransport = adviceTransport(func(*http.Request) (*http.Response, error) {
-		t.Fatal("unexpected remote transport")
-		return nil, nil
-	})
-	t.Setenv("CONDUCTOR_AI_SERVICE_URL", "http://remote.invalid")
-	plain := routeOperation{task: uuid.NewString(), step: "s0"}
-	plain.suggestion(context.Background(), "chat", false, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}})
-	t.Setenv("CONDUCTOR_AI_SERVICE_URL", "https://remote.invalid")
-	op := routeOperation{task: uuid.NewString(), step: "s1"}
-	if got := op.suggestion(context.Background(), "chat", true, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}}); got != "" {
-		t.Fatal(got)
+	for _, target := range []struct {
+		url   string
+		local bool
+	}{
+		{"http://remote.invalid", false}, {"http://127.0.0.1", true},
+		{"http://localhost", false}, {"https://remote.invalid", true},
+	} {
+		t.Setenv("CONDUCTOR_AI_SERVICE_URL", target.url)
+		op := routeOperation{task: uuid.NewString(), step: "s1", transport: adviceTransport(func(*http.Request) (*http.Response, error) {
+			t.Fatal("unexpected transport for ", target.url)
+			return nil, nil
+		})}
+		if got := op.suggestion(context.Background(), "chat", target.local, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}}); got != "" {
+			t.Fatal(got)
+		}
 	}
 }

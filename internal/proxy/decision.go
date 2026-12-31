@@ -18,6 +18,7 @@ import (
 )
 
 type routeOperation struct {
+	transport  http.RoundTripper
 	task, step string
 	once       sync.Once
 	model      string
@@ -41,7 +42,7 @@ func (op *routeOperation) suggestion(ctx context.Context, class string, local bo
 			return
 		}
 		loopback := localReview(config.AIU{Mode: config.AIUModeHTTP, URL: origin})
-		if (local && !loopback) || (destination.Scheme != "https" && !(loopback && destination.Scheme == "http")) {
+		if destination.Scheme != "https" || (local && !loopback) {
 			return
 		}
 		id := uuid.NewSHA1(tenant, []byte("decision.model_review/"+task.String()+"/"+op.step)).String()
@@ -63,7 +64,7 @@ func (op *routeOperation) suggestion(ctx context.Context, class string, local bo
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("X-Tenant-ID", tenant.String())
 		req.Header.Set("Content-Type", "application/json")
-		client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		client := http.Client{Transport: op.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		response, err := client.Do(req)
 		if err != nil {
 			return
