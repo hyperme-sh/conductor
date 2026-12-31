@@ -27,6 +27,11 @@ func wrapHarnessFlagWriter(w http.ResponseWriter, request **http.Request) http.R
 	if request == nil || *request == nil {
 		return w
 	}
+	if existing := findHarnessFlagWriter(w); existing != nil {
+		existing.request = request
+		existing.stamped = false
+		return w
+	}
 	return &harnessFlagWriter{ResponseWriter: w, request: request}
 }
 

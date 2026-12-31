@@ -185,6 +185,110 @@ func TestProductionAuxiliaryCallsCarryContractAndStayDenied(t *testing.T) {
 		t.Fatalf("auxiliary review bypass: status=%d sent=%d summary=%d ocr=%d", result.Code, sent.Load(), summary.Load(), ocr.Load())
 	}
 }
+func TestWrapHarnessFlagWriterReusesExisting(t *testing.T) {
+	rec := httptest.NewRecorder()
+	outer := httptest.NewRequest(http.MethodPost, "/", nil)
+	inner := httptest.NewRequest(http.MethodPost, "/", nil)
+	inner = inner.WithContext(mergeHarnessFlags(outer.Context(), []aiuditor.Flag{{FlagID: "11111111-1111-4111-8111-111111111111", Category: "destructive_action", Severity: "low", Explanation: "a"}}))
+	inner = inner.WithContext(mergeHarnessFlags(inner.Context(), []aiuditor.Flag{{FlagID: "22222222-2222-4222-8222-222222222222", Category: "personal_data_export", Severity: "medium", Explanation: "b"}}))
+	w := wrapHarnessFlagWriter(rec, &outer)
+	w = wrapHarnessFlagWriter(w, &inner)
+	hf := findHarnessFlagWriter(w)
+	if hf == nil || hf.request == nil || *hf.request != inner {
+		t.Fatal("expected wrapper to follow current request")
+	}
+	writeJSON(w, 403, map[string]any{"error": "denied"})
+	header := rec.Header().Get(harnessFlagsHeader)
+	if !strings.Contains(header, "destructive_action") || !strings.Contains(header, "personal_data_export") {
+		t.Fatalf("expected union of flags, got %q", header)
+	}
+}
+
+func TestProductionRefusalRetryMergesHarnessFlags(t *testing.T) {
+	flagA := `{"flag_id":"11111111-1111-4111-8111-111111111111","category":"destructive_action","severity":"low","explanation":"initial flag"}`
+	flagB := `{"flag_id":"22222222-2222-4222-8222-222222222222","category":"personal_data_export","severity":"medium","explanation":"refusal flag"}`
+	allowBoth := `{"action":"allow","reason":"ok","route":{"allow_models":[{"provider":"vendor"},{"model_id":"local-small"}]},"flags":[` + flagA + `]}`
+	rerouteCheap := `{"action":"reroute","reason":"retry","allowed_models":["local-small"],"route":{"allow_models":[{"model_id":"local-small"}]},"flags":[` + flagB + `]}`
+	for _, tc := range []struct {
+		name   string
+		setup  func(*config.Config, *http.Request)
+		assert func(*testing.T, *httptest.ResponseRecorder)
+	}{
+		{
+			name: "success",
+			setup: func(cfg *config.Config, req *http.Request) {},
+			assert: func(t *testing.T, result *httptest.ResponseRecorder) {
+				if result.Code != 200 {
+					t.Fatalf("expected success: %d %s", result.Code, result.Body.String())
+				}
+				header := result.Header().Get(harnessFlagsHeader)
+				if !strings.Contains(header, "destructive_action") || !strings.Contains(header, "personal_data_export") {
+					t.Fatalf("missing merged harness flags: %q", header)
+				}
+			},
+		},
+		{
+			name: "early_error",
+			setup: func(cfg *config.Config, req *http.Request) {},
+			assert: func(t *testing.T, result *httptest.ResponseRecorder) {
+				if result.Code != http.StatusForbidden {
+					t.Fatalf("expected routing denial: %d %s", result.Code, result.Body.String())
+				}
+				header := result.Header().Get(harnessFlagsHeader)
+				if !strings.Contains(header, "destructive_action") || !strings.Contains(header, "personal_data_export") {
+					t.Fatalf("early error dropped merged harness flags: %q", header)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var frontier, cheap, refusals, reviews atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(raw), `"model":"frontier"`) {
+					frontier.Add(1)
+					io.WriteString(w, `{"choices":[{"message":{"refusal":"no"},"finish_reason":"content_filter"}],"usage":{"prompt_tokens":3,"completion_tokens":0}}`)
+					return
+				}
+				cheap.Add(1)
+				io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":3,"completion_tokens":1}}`)
+			}))
+			defer upstream.Close()
+			cfg, dir := serviceConfig(t, upstream.URL)
+			cfg.RefusalFallbackTier = "cheap"
+			cfg.MaxRefusalAttempts = 2
+			authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var env serviceReview
+				json.NewDecoder(r.Body).Decode(&env)
+				call := reviews.Add(1)
+				if env.Event == "upstream_refusal" {
+					refusals.Add(1)
+					io.WriteString(w, rerouteCheap)
+					return
+				}
+				if tc.name == "early_error" && call > 3 {
+					io.WriteString(w, `{"action":"deny","reason":"retry blocked"}`)
+					return
+				}
+				io.WriteString(w, allowBoth)
+			}))
+			defer authority.Close()
+			cfg.AIU.Mode = config.AIUModeHTTP
+			cfg.AIU.URL = authority.URL + "/api/v1/aiuditor/review"
+			p := New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, openJournal(t, dir))
+			req := request("/v1/chat/completions", "code", "task", "step", "", `{"messages":[{"role":"user","content":"hello"}]}`)
+			tc.setup(&cfg, req)
+			p = New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, openJournal(t, dir))
+			result := httptest.NewRecorder()
+			p.ServeHTTP(result, req)
+			if frontier.Load() != 1 || refusals.Load() != 1 || (tc.name == "success" && cheap.Load() != 1) {
+				t.Fatalf("unexpected hop counts frontier=%d cheap=%d refusals=%d", frontier.Load(), cheap.Load(), refusals.Load())
+			}
+			tc.assert(t, result)
+		})
+	}
+}
+
 func TestProductionUpstreamRefusalCannotEscapeRemainingCandidates(t *testing.T) {
 	for _, deny := range []bool{false, true} {
 		t.Run(map[bool]string{false: "reroute", true: "deny"}[deny], func(t *testing.T) {

@@ -1939,6 +1939,12 @@ func stampRun(w http.ResponseWriter, record metrics.StepRecord) {
 
 func stampHarnessFlags(w http.ResponseWriter, r *http.Request) {
 	flags := harnessFlagsFrom(r.Context())
+	if prior := strings.TrimSpace(w.Header().Get(harnessFlagsHeader)); prior != "" {
+		var earlier []aiuditor.Flag
+		if json.Unmarshal([]byte(prior), &earlier) == nil {
+			flags = aiuditor.MergeFlags(earlier, flags)
+		}
+	}
 	if len(flags) == 0 {
 		return
 	}
