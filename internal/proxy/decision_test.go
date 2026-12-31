@@ -65,9 +65,13 @@ func TestLocalOnlySkipsRemoteAdvice(t *testing.T) {
 	previous := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = previous })
 	http.DefaultTransport = adviceTransport(func(*http.Request) (*http.Response, error) {
-		t.Fatal("remote transport used for local-only advice")
+		t.Fatal("unexpected remote transport")
 		return nil, nil
 	})
+	t.Setenv("CONDUCTOR_AI_SERVICE_URL", "http://remote.invalid")
+	plain := routeOperation{task: uuid.NewString(), step: "s0"}
+	plain.suggestion(context.Background(), "chat", false, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}})
+	t.Setenv("CONDUCTOR_AI_SERVICE_URL", "https://remote.invalid")
 	op := routeOperation{task: uuid.NewString(), step: "s1"}
 	if got := op.suggestion(context.Background(), "chat", true, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}}); got != "" {
 		t.Fatal(got)
