@@ -60,6 +60,14 @@ Response:
 {"action": "allow", "reason": "rbac: member"}
 ```
 
+Production AIuditor may also return `flags` (harness-visible review signals). See
+[features/content-review.md](features/content-review.md). `aiuditor.timeout_seconds`
+must be greater than five seconds and should exceed AIuditor's configured review
+deadline (`AIUDITOR_REVIEW_DEADLINE_SECONDS`, capped by
+`AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS` on the service; Conductor does not
+send its timeout to AIuditor). Content-review caching is keyed on AIuditor's side
+by body and context; Conductor's `request_id` is correlation only.
+
 `action` is `allow`, `deny`, or `modify`. `modify` includes `body`, a replacement JSON object. Any other action is treated as an unreachable hop.
 
 Deny becomes HTTP 403 to the client. The destination is not called. The journal error is `aiuditor deny: ` plus the reason.

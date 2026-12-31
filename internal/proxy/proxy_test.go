@@ -2311,7 +2311,7 @@ func TestAIuditorSummaryModificationReservesBudget(t *testing.T) {
 	cfg := loadTestConfig(t, dir, "http://127.0.0.1:1/v1", "http://127.0.0.1:1/v1", config.AuthPassthrough, config.ProviderOpenAICompatible)
 	client := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	client.Header.Set("Authorization", "Bearer test-secret")
-	_, _, _, _, err := New(cfg, oversizedModify{}, openJournal(t, dir)).cheapSummary(context.Background(), client, "small summary input", "")
+	_, _, _, _, _, err := New(cfg, oversizedModify{}, openJournal(t, dir)).cheapSummary(context.Background(), client, "small summary input", "")
 	if !errors.Is(err, errBodyBudget) {
 		t.Fatalf("expected summary budget rejection: %v", err)
 	}

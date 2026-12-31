@@ -47,7 +47,8 @@ type Routing struct {
 // Envelope is the HTTP body posted to AIuditor.
 type Envelope struct {
 	Metadata   []Candidate `json:"-"`
-	Selected   Candidate   `json:"-"`
+	Selected   Candidate `json:"-"`
+	RequestID  string      `json:"-"`
 	Event      string      `json:"event,omitempty"`
 	Candidates []string    `json:"candidates,omitempty"`
 	Request    Request     `json:"request"`
@@ -56,12 +57,33 @@ type Envelope struct {
 
 // Verdict is allow, deny, or modify. Modify carries a replacement JSON body.
 type Verdict struct {
-	AllowedModels []string         `json:"allowed_models,omitempty"`
-	Route         *RouteConstraint `json:"route,omitempty"`
-	release       func()
-	Action        string          `json:"action"`
-	Reason        string          `json:"reason"`
-	Body          json.RawMessage `json:"body,omitempty"`
+	AllowedModels     []string         `json:"allowed_models,omitempty"`
+	Route             *RouteConstraint `json:"route,omitempty"`
+	Flags             []Flag           `json:"flags,omitempty"`
+	EnterpriseOutcome string           `json:"enterprise_outcome,omitempty"`
+	TicketID          string           `json:"ticket_id,omitempty"`
+	release           func()
+	Action            string           `json:"action"`
+	Reason            string           `json:"reason"`
+	Body              json.RawMessage  `json:"body,omitempty"`
+}
+
+// DefaultModelReviewDeadline matches AIuditor's default per-review deadline (model + content path).
+const DefaultModelReviewDeadline = 4 * time.Second
+
+// MaxModelReviewDeadline is the upper bound AIuditor operators may configure on the review deadline.
+const MaxModelReviewDeadline = 30 * time.Second
+
+// minConfiguredReviewHTTPTimeout is the largest value config load rejects. AIuditor sets its
+// review deadline one second below the Conductor timeout (but not below DefaultModelReviewDeadline).
+const minConfiguredReviewHTTPTimeout = 5 * time.Second
+
+// DefaultReviewHTTPTimeout exceeds minConfiguredReviewHTTPTimeout so the client outlives AIuditor's work.
+const DefaultReviewHTTPTimeout = 6 * time.Second
+
+// ValidReviewHTTPTimeout reports whether timeout leaves room for AIuditor's deadline margin.
+func ValidReviewHTTPTimeout(timeout time.Duration) bool {
+	return timeout > minConfiguredReviewHTTPTimeout
 }
 
 // Release drops the HTTP response reservation after the verdict is no longer used.
@@ -289,7 +311,7 @@ func (h HTTP) Review(ctx context.Context, env Envelope) (Verdict, error) {
 func (h HTTP) reviewBytes(ctx context.Context, env Envelope, raw []byte) (Verdict, error) {
 	timeout := h.Timeout
 	if timeout <= 0 {
-		timeout = 5 * time.Second
+		timeout = DefaultReviewHTTPTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -354,15 +376,24 @@ func (h HTTP) reviewBytes(ctx context.Context, env Envelope, raw []byte) (Verdic
 		return Verdict{}, fmt.Errorf("aiuditor HTTP %d", resp.StatusCode)
 	}
 	var verdict Verdict
-	decoder := json.NewDecoder(bytes.NewReader(respBody))
+	var decodeErr error
 	if h.strict {
-		decoder.DisallowUnknownFields()
+		verdict, decodeErr = DecodeProductionVerdict(respBody)
+	} else {
+		decoder := json.NewDecoder(bytes.NewReader(respBody))
+		if decodeErr = decoder.Decode(&verdict); decodeErr != nil {
+			decodeErr = fmt.Errorf("aiuditor response was not JSON")
+		} else if decodeErr = validateFlags(verdict.Flags); decodeErr != nil {
+		} else {
+			verdict.Flags = dedupeFlagsByCategoryRule(verdict.Flags)
+			decodeErr = validateEnterpriseVerdict(verdict)
+		}
+		if decodeErr == nil && decoder.Decode(new(any)) != io.EOF {
+			decodeErr = fmt.Errorf("aiuditor response has trailing content")
+		}
 	}
-	if err := decoder.Decode(&verdict); err != nil {
-		return Verdict{}, fmt.Errorf("aiuditor response was not JSON")
-	}
-	if decoder.Decode(new(any)) != io.EOF {
-		return Verdict{}, fmt.Errorf("aiuditor response has trailing content")
+	if decodeErr != nil {
+		return Verdict{}, decodeErr
 	}
 	verdict.Reason = ReasonText(verdict.Reason)
 	switch verdict.Action {

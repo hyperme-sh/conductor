@@ -406,6 +406,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w = deadlineWriter{ResponseWriter: w, idle: writeIdle}
+	w = wrapHarnessFlagWriter(w, &r)
 	if remoteIngress != nil {
 		remoteIngress.ServeHTTP(w, r)
 		return
@@ -522,6 +523,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r = r.WithContext(aiuditor.WithBodyReviewCorrelation(r.Context()))
 	previousTier := tier.Name
 	tier, err = p.reviewChoice(r, proto, prepared, boolField(obj, "stream"), decision, tier)
 	if err != nil {
@@ -627,7 +629,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var memLookups, memHits int
 	var compactErr error
 	if !moneyLimited {
-		next, didCompact, memLookups, memHits, compactErr = p.maybeCompact(r.Context(), r, proto, prepared, taskID, stepID, prelimHash, tier, originalLease)
+		var compactCtx context.Context
+		next, didCompact, memLookups, memHits, compactCtx, compactErr = p.maybeCompact(r.Context(), r, proto, prepared, taskID, stepID, prelimHash, tier, originalLease)
+		if compactCtx != nil {
+			*r = *r.WithContext(mergeHarnessFlags(r.Context(), harnessFlagsFrom(compactCtx)))
+		}
 	}
 	if compactErr != nil {
 		var denied proxyAuthError
@@ -953,6 +959,7 @@ func (b *idleReadBody) Read(p []byte) (int, error) {
 
 func (p *Proxy) stream(w http.ResponseWriter, client *http.Request, resp *http.Response, wire translate.Wire, start time.Time, secrets []string, record metrics.StepRecord) {
 	stampRun(w, record)
+	stampHarnessFlags(w, client)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -1129,6 +1136,7 @@ func (p *Proxy) stream(w http.ResponseWriter, client *http.Request, resp *http.R
 
 func (p *Proxy) finish(w http.ResponseWriter, client *http.Request, status int, body []byte, record metrics.StepRecord, secrets []string, streamed bool) {
 	stampRun(w, record)
+	stampHarnessFlags(w, client)
 	if !streamed {
 		if body == nil {
 			body = mustJSON(map[string]any{"error": map[string]any{"message": errorText(record)}})
@@ -1767,7 +1775,8 @@ func providerError(payload []byte) bool {
 }
 
 func (p *Proxy) applyReview(w http.ResponseWriter, r *http.Request, base *metrics.StepRecord, proto string, prepared []byte, stream bool, decision routing.Decision, tier config.Tier, hash string) ([]byte, bool, func()) {
-	verdict, hopErr := p.review(aiuditor.WithResponseBudget(r.Context(), reserveBody, releaseBody), aiuditor.Envelope{
+	ctx := aiuditor.WithResponseBudget(r.Context(), reserveBody, releaseBody)
+	verdict, ctx, hopErr := p.review(ctx, aiuditor.Envelope{
 		Request: aiuditor.Request{
 			Protocol: proto,
 			Method:   r.Method,
@@ -1786,6 +1795,7 @@ func (p *Proxy) applyReview(w http.ResponseWriter, r *http.Request, base *metric
 			PrefixSHA256:       hash,
 		},
 	}, tier, []config.Tier{tier}, false)
+	*r = *r.WithContext(ctx)
 	if hopErr != nil {
 		if p.Config.AIU.FailClosed || errors.Is(hopErr, aiuditor.ErrProductionReview) || errors.Is(hopErr, aiuditor.ErrResponseBudget) {
 			msg := "aiuditor unreachable"
@@ -1927,6 +1937,24 @@ func stampRun(w http.ResponseWriter, record metrics.StepRecord) {
 	}
 }
 
+func stampHarnessFlags(w http.ResponseWriter, r *http.Request) {
+	flags := harnessFlagsFrom(r.Context())
+	if prior := strings.TrimSpace(w.Header().Get(harnessFlagsHeader)); prior != "" {
+		var earlier []aiuditor.Flag
+		if json.Unmarshal([]byte(prior), &earlier) == nil {
+			flags = aiuditor.MergeFlags(earlier, flags)
+		}
+	}
+	if len(flags) == 0 {
+		return
+	}
+	raw, err := json.Marshal(flags)
+	if err != nil {
+		return
+	}
+	w.Header().Set(harnessFlagsHeader, string(raw))
+}
+
 func acceptsNotes(proto string) bool {
 	return proto == translate.ProtoChat || proto == translate.ProtoMessages
 }
@@ -2017,6 +2045,9 @@ func contentText(content any) (string, bool) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
+	if hf := findHarnessFlagWriter(w); hf != nil {
+		hf.ensureStamped()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)

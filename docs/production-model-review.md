@@ -29,9 +29,14 @@ The selected route then passes the normal capability, locality, task/output
 budget, credential-origin and protocol checks. A route cannot weaken the
 original hard budget, required capabilities or output cap. The final payload is
 reviewed again for that selected model; a changed rule fails closed rather than
-causing an unbounded routing loop. Local-only requests cannot contact a remote
-review authority. Calls on a captured endpoint or an already authorized refusal
-fallback do not broaden into the other tier.
+causing an unbounded routing loop. Route and final-payload checks of the same
+body may share a Conductor `request_id` for logging and correlation only.
+AIuditor reuses stored content-review results from its body/content cache key
+(tenant, user, protocol, canonical body digest, locality, and review versions),
+not from `request_id`, and still re-checks route and access policy on each hop.
+Local-only requests cannot contact a remote review authority. Calls
+on a captured endpoint or an already authorized refusal fallback do not broaden
+into the other tier.
 
 Compaction is pinned to the configured cheap tier; OCR is pinned to its explicitly
 selected verified endpoint. Both send the same structured service contract and
@@ -39,6 +44,24 @@ honor deny/modify constraints. Upstream refusals identify the refused model and
 send only the eligible remaining fallback. The `allowed_models` set must agree
 with the returned route constraint. Existing attempt limits and the no-retry-after-
 content rule remain enforced. Refusal text is reduced to a fixed category.
+
+Allow and reroute verdicts may include a `flags` array (category, severity,
+user-safe explanation, stable `flag_id`). Production decoding validates known
+verdict fields, ignores unknown fields, deduplicates flags by category and
+`rule_id` when merging harness output, and the proxy forwards them on
+`X-Conductor-AIuditor-Flags`. Unknown verdict properties are additive only: new
+restrictions use `action: "deny"`; new fields must not block without that. See
+[content-review](features/content-review.md) and
+[hyperme-sh/docs design/aiuditor-content-review.md](https://github.com/hyperme-sh/docs/blob/main/design/aiuditor-content-review.md).
+
+The default Conductor review HTTP timeout is six seconds
+(`aiuditor.timeout_seconds`). Conductor does not pass this to AIuditor. Config
+load rejects `timeout_seconds` at five or below. AIuditor's model-review
+deadline is configured on the service (`AIUDITOR_REVIEW_DEADLINE_SECONDS`,
+default four seconds, capped by `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS`,
+default six seconds). Operators keep Conductor's timeout above that effective
+deadline and raise Conductor and AIuditor settings together when extending
+deadlines (up to thirty seconds on AIuditor).
 
 The in-process stub and direct `aiuditor.HTTP` adapter remain explicit unit/legacy
 fixtures. The CLI and a proxy built from HTTP configuration select

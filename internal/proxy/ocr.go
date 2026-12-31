@@ -52,7 +52,9 @@ func (p *Proxy) serveOCR(w http.ResponseWriter, r *http.Request) {
 	}
 	required := append([]string(nil), request.Required...)
 	// Review the native request; replacements must pass the same contract again.
-	verdict, err := p.review(r.Context(), aiuditor.Envelope{Request: aiuditor.Request{Protocol: "mistral.ocr", Method: "POST", Path: "/v1/ocr", Body: raw}, Routing: aiuditor.Routing{JobClass: "extract", Tier: tier.Name, ModelID: tier.Model}}, tier, []config.Tier{tier}, false)
+	reviewCtx := aiuditor.WithAuxiliaryBodyReviewCorrelation(r.Context())
+	verdict, reviewCtx, err := p.review(reviewCtx, aiuditor.Envelope{Request: aiuditor.Request{Protocol: "mistral.ocr", Method: "POST", Path: "/v1/ocr", Body: raw}, Routing: aiuditor.Routing{JobClass: "extract", Tier: tier.Name, ModelID: tier.Model}}, tier, []config.Tier{tier}, false)
+	*r = *r.WithContext(mergeHarnessFlags(r.Context(), harnessFlagsFrom(reviewCtx)))
 	defer verdict.Release()
 	if err != nil || verdict.Action == aiuditor.Deny {
 		writeJSON(w, 403, map[string]any{"error": "OCR denied by policy"})
@@ -126,6 +128,7 @@ func (p *Proxy) serveOCR(w http.ResponseWriter, r *http.Request) {
 	}
 	record.UsageStatus = metrics.StatusUncertain
 	body = redactJSON(body, secrets)
+	stampHarnessFlags(w, r)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
