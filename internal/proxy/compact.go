@@ -188,7 +188,7 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 		return "", usage.UncertainUsage(), 0, input, errBodyBudget
 	}
 	defer func() { releaseBody(held) }()
-	verdict, hopErr := p.review(aiuditor.WithResponseBudget(ctx, reserveBody, releaseBody), aiuditor.Envelope{
+	verdict, _, hopErr := p.review(aiuditor.WithResponseBudget(ctx, reserveBody, releaseBody), aiuditor.Envelope{
 		Request: aiuditor.Request{
 			Protocol: wire.Protocol,
 			Method:   http.MethodPost,

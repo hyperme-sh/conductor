@@ -29,9 +29,11 @@ The selected route then passes the normal capability, locality, task/output
 budget, credential-origin and protocol checks. A route cannot weaken the
 original hard budget, required capabilities or output cap. The final payload is
 reviewed again for that selected model; a changed rule fails closed rather than
-causing an unbounded routing loop. Local-only requests cannot contact a remote
-review authority. Calls on a captured endpoint or an already authorized refusal
-fallback do not broaden into the other tier.
+causing an unbounded routing loop. Both reviews of the same body share one
+`request_id` so AIuditor performs one content review per body while re-checking
+route policy. Local-only requests cannot contact a remote review authority. Calls
+on a captured endpoint or an already authorized refusal fallback do not broaden
+into the other tier.
 
 Compaction is pinned to the configured cheap tier; OCR is pinned to its explicitly
 selected verified endpoint. Both send the same structured service contract and
@@ -39,6 +41,15 @@ honor deny/modify constraints. Upstream refusals identify the refused model and
 send only the eligible remaining fallback. The `allowed_models` set must agree
 with the returned route constraint. Existing attempt limits and the no-retry-after-
 content rule remain enforced. Refusal text is reduced to a fixed category.
+
+Allow and reroute verdicts may include a `flags` array (category, severity,
+user-safe explanation, stable `flag_id`). Production decoding accepts `flags` and
+the proxy forwards them on `X-Conductor-AIuditor-Flags`. See
+[content-review](features/content-review.md) and
+[hyperme-sh/docs design/aiuditor-content-review.md](https://github.com/hyperme-sh/docs/blob/main/design/aiuditor-content-review.md).
+
+The default review timeout is six seconds, longer than AIuditor's default
+four-second model-review deadline. Override with `aiuditor.timeout_seconds`.
 
 The in-process stub and direct `aiuditor.HTTP` adapter remain explicit unit/legacy
 fixtures. The CLI and a proxy built from HTTP configuration select

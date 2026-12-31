@@ -12,9 +12,26 @@ import (
 	"github.com/hyperme-sh/hypermesh-conductor/internal/spendlimit"
 )
 
+const harnessFlagsHeader = "X-Conductor-AIuditor-Flags"
+
+type harnessFlagsKey struct{}
+
 func (p *Proxy) productionReview() bool {
 	contract, ok := p.Hop.(interface{ ProductionContract() bool })
 	return ok && contract.ProductionContract()
+}
+
+func mergeHarnessFlags(ctx context.Context, flags []aiuditor.Flag) context.Context {
+	if len(flags) == 0 {
+		return ctx
+	}
+	current, _ := ctx.Value(harnessFlagsKey{}).([]aiuditor.Flag)
+	return context.WithValue(ctx, harnessFlagsKey{}, aiuditor.MergeFlags(current, flags))
+}
+
+func harnessFlagsFrom(ctx context.Context) []aiuditor.Flag {
+	flags, _ := ctx.Value(harnessFlagsKey{}).([]aiuditor.Flag)
+	return flags
 }
 func policyCandidate(tier config.Tier) (aiuditor.Candidate, error) {
 	provider, locality := tier.PolicyProvider, tier.Locality
@@ -39,19 +56,21 @@ func policyCandidate(tier config.Tier) (aiuditor.Candidate, error) {
 	}
 	return aiuditor.Candidate{Tier: tier.Name, ModelID: tier.Model, Provider: provider, Locality: locality}, nil
 }
-func (p *Proxy) review(ctx context.Context, env aiuditor.Envelope, selected config.Tier, candidates []config.Tier, choose bool) (aiuditor.Verdict, error) {
+func (p *Proxy) review(ctx context.Context, env aiuditor.Envelope, selected config.Tier, candidates []config.Tier, choose bool) (aiuditor.Verdict, context.Context, error) {
 	if !p.productionReview() {
-		return p.Hop.Review(ctx, env)
+		verdict, err := p.Hop.Review(ctx, env)
+		return verdict, ctx, err
 	}
 	var err error
+	ctx, env.RequestID = aiuditor.RequestIDForBody(ctx, env.Request.Body)
 	env.Selected, err = policyCandidate(selected)
 	if err != nil {
-		return aiuditor.Verdict{}, err
+		return aiuditor.Verdict{}, ctx, err
 	}
 	for _, tier := range candidates {
 		candidate, err := policyCandidate(tier)
 		if err != nil {
-			return aiuditor.Verdict{}, err
+			return aiuditor.Verdict{}, ctx, err
 		}
 		env.Metadata = append(env.Metadata, candidate)
 	}
@@ -60,7 +79,10 @@ func (p *Proxy) review(ctx context.Context, env aiuditor.Envelope, selected conf
 		verdict.Action = aiuditor.Deny
 		verdict.Reason = "selected model excluded by policy"
 	}
-	return verdict, err
+	if err == nil && len(verdict.Flags) > 0 {
+		ctx = mergeHarnessFlags(ctx, verdict.Flags)
+	}
+	return verdict, ctx, err
 }
 
 // Choose before the normal capability, locality, budget, credential and translation
@@ -84,10 +106,12 @@ func (p *Proxy) reviewChoice(r *http.Request, proto string, prepared []byte, str
 			}
 		}
 	}
-	verdict, err := p.review(aiuditor.WithResponseBudget(r.Context(), reserveBody, releaseBody), aiuditor.Envelope{
+	ctx := aiuditor.WithResponseBudget(r.Context(), reserveBody, releaseBody)
+	verdict, ctx, err := p.review(ctx, aiuditor.Envelope{
 		Request: aiuditor.Request{Protocol: proto, Method: r.Method, Path: r.URL.Path, Stream: stream, Headers: aiuditor.FilterHeaders(r.Header), Body: prepared},
 		Routing: aiuditor.Routing{JobClass: decision.JobClass, Tier: selected.Name, ModelID: selected.Model, Reason: decision.Reason},
 	}, selected, candidates, true)
+	*r = *r.WithContext(ctx)
 	defer verdict.Release()
 	if err != nil || verdict.Action == aiuditor.Deny {
 		return config.Tier{}, aiuditor.ErrProductionReview

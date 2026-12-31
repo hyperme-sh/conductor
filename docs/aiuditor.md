@@ -60,6 +60,9 @@ Response:
 {"action": "allow", "reason": "rbac: member"}
 ```
 
+Production AIuditor may also return `flags` (harness-visible review signals). See
+[features/content-review.md](features/content-review.md).
+
 `action` is `allow`, `deny`, or `modify`. `modify` includes `body`, a replacement JSON object. Any other action is treated as an unreachable hop.
 
 Deny becomes HTTP 403 to the client. The destination is not called. The journal error is `aiuditor deny: ` plus the reason.

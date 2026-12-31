@@ -112,7 +112,11 @@ func (h ProductionHTTP) review(ctx context.Context, env Envelope) (Verdict, erro
 	if json.Unmarshal(env.Request.Body, &body) != nil || body == nil {
 		return Verdict{}, ErrProductionReview
 	}
-	wire := map[string]any{"request_id": uuid.NewString(), "event": event, "purpose": "renter", "request": env.Request, "routing": routing, "candidates": env.Metadata}
+	requestID := env.RequestID
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
+	wire := map[string]any{"request_id": requestID, "event": event, "purpose": "renter", "request": env.Request, "routing": routing, "candidates": env.Metadata}
 	if refusal != nil {
 		wire["refusal"] = refusal
 	}
@@ -196,6 +200,10 @@ func (h ProductionHTTP) review(ctx context.Context, env Envelope) (Verdict, erro
 		return Verdict{}, ErrProductionReview
 	}
 	if verdict.Action == Modify && (len(verdict.Body) == 0 || !json.Valid(verdict.Body)) {
+		verdict.Release()
+		return Verdict{}, ErrProductionReview
+	}
+	if err := validateFlags(verdict.Flags); err != nil {
 		verdict.Release()
 		return Verdict{}, ErrProductionReview
 	}

@@ -1,0 +1,127 @@
+package aiuditor
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/google/uuid"
+)
+
+// Flag is a harness-visible content-review signal. It carries no prompt text.
+type Flag struct {
+	FlagID      string `json:"flag_id"`
+	Category    string `json:"category"`
+	Severity    string `json:"severity"`
+	Explanation string `json:"explanation"`
+}
+
+// MergeFlags returns existing flags plus added ones, deduplicated by flag_id.
+func MergeFlags(existing, added []Flag) []Flag {
+	if len(added) == 0 {
+		return existing
+	}
+	seen := map[string]struct{}{}
+	out := make([]Flag, 0, len(existing)+len(added))
+	appendUnique := func(flag Flag) {
+		if _, ok := seen[flag.FlagID]; ok {
+			return
+		}
+		seen[flag.FlagID] = struct{}{}
+		out = append(out, flag)
+	}
+	for _, flag := range existing {
+		appendUnique(flag)
+	}
+	for _, flag := range added {
+		appendUnique(flag)
+	}
+	return out
+}
+
+func validateFlags(flags []Flag) error {
+	seen := map[string]struct{}{}
+	for _, flag := range flags {
+		if err := uuid.Validate(flag.FlagID); err != nil {
+			return fmt.Errorf("aiuditor flag_id is not a UUID")
+		}
+		if _, dup := seen[flag.FlagID]; dup {
+			return fmt.Errorf("aiuditor flags repeat flag_id")
+		}
+		seen[flag.FlagID] = struct{}{}
+		category := strings.TrimSpace(flag.Category)
+		if category == "" || len(category) > 128 {
+			return fmt.Errorf("aiuditor flag category is invalid")
+		}
+		switch flag.Severity {
+		case "low", "medium", "high":
+		default:
+			return fmt.Errorf("aiuditor flag severity is invalid")
+		}
+		explanation := strings.TrimSpace(flag.Explanation)
+		if explanation == "" || len(explanation) > 512 {
+			return fmt.Errorf("aiuditor flag explanation is invalid")
+		}
+	}
+	return nil
+}
+
+type bodyReviewKey struct{}
+
+type bodyReviewState struct {
+	requestID string
+	digest    string
+}
+
+// WithBodyReviewCorrelation starts a per-request correlation scope for content review.
+func WithBodyReviewCorrelation(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, ok := ctx.Value(bodyReviewKey{}).(*bodyReviewState); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, bodyReviewKey{}, &bodyReviewState{requestID: uuid.NewString()})
+}
+
+// RequestIDForBody returns the AIuditor request_id for this body generation.
+func RequestIDForBody(ctx context.Context, body []byte) (context.Context, string) {
+	ctx = WithBodyReviewCorrelation(ctx)
+	state := ctx.Value(bodyReviewKey{}).(*bodyReviewState)
+	digest := digestBody(body)
+	if state.digest != "" && state.digest != digest {
+		state.requestID = uuid.NewString()
+	}
+	state.digest = digest
+	return ctx, state.requestID
+}
+
+func digestBody(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+// DecodeProductionVerdict decodes a strict production verdict, including optional flags.
+func DecodeProductionVerdict(body []byte) (Verdict, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	var verdict Verdict
+	if err := dec.Decode(&verdict); err != nil {
+		return Verdict{}, fmt.Errorf("aiuditor response was not JSON")
+	}
+	if err := validateFlags(verdict.Flags); err != nil {
+		return Verdict{}, err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return Verdict{}, fmt.Errorf("aiuditor response has trailing content")
+	}
+	return verdict, nil
+}

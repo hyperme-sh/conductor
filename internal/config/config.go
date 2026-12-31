@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hyperme-sh/hypermesh-conductor/internal/aiuditor"
 	"github.com/hyperme-sh/hypermesh-conductor/internal/capabilities"
 	"github.com/hyperme-sh/hypermesh-conductor/internal/prefix"
 	"github.com/hyperme-sh/hypermesh-conductor/internal/routing"
@@ -834,7 +835,7 @@ func parseRates(value any) (map[string]CostRate, error) {
 }
 
 func parseAIU(value any) (AIU, error) {
-	aiu := AIU{Mode: AIUModeStub, FailClosed: true, Timeout: 5 * time.Second}
+	aiu := AIU{Mode: AIUModeStub, FailClosed: true, Timeout: aiuditor.DefaultReviewHTTPTimeout}
 	if value == nil {
 		return aiu, nil
 	}

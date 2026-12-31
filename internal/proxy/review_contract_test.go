@@ -16,8 +16,9 @@ import (
 )
 
 type serviceReview struct {
-	Event   string           `json:"event"`
-	Request aiuditor.Request `json:"request"`
+	RequestID string           `json:"request_id"`
+	Event     string           `json:"event"`
+	Request   aiuditor.Request `json:"request"`
 	Routing struct {
 		aiuditor.Candidate
 		JobClass string `json:"job_class"`
@@ -64,11 +65,15 @@ func TestProductionPolicySelectsProviderAndRetainsBudgetChecks(t *testing.T) {
 				cfg.Cheap.PolicyProvider = ""
 			}
 			var reviews atomic.Int32
+			var requestIDs []string
 			authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				reviews.Add(1)
 				var env serviceReview
 				if json.NewDecoder(r.Body).Decode(&env) != nil || env.Routing.Provider == "" || env.Routing.Locality == "" || len(env.Candidates) == 0 {
 					t.Error("missing service metadata")
+				}
+				if env.RequestID != "" {
+					requestIDs = append(requestIDs, env.RequestID)
 				}
 				if mode == "unreachable" {
 					w.WriteHeader(503)
@@ -78,7 +83,7 @@ func TestProductionPolicySelectsProviderAndRetainsBudgetChecks(t *testing.T) {
 					io.WriteString(w, `{"action":"deny","reason":"policy"}`)
 					return
 				}
-				io.WriteString(w, `{"action":"allow","reason":"provider policy","route":{"allow_models":[{"provider":"vendor"}]}}`)
+				io.WriteString(w, `{"action":"allow","reason":"provider policy","route":{"allow_models":[{"provider":"vendor"}]},"flags":[{"flag_id":"11111111-1111-4111-8111-111111111111","category":"destructive_action","severity":"low","explanation":"flagged"}]}`)
 			}))
 			defer authority.Close()
 			cfg.AIU.Mode = config.AIUModeHTTP
@@ -88,6 +93,12 @@ func TestProductionPolicySelectsProviderAndRetainsBudgetChecks(t *testing.T) {
 			if mode == "route" {
 				if result.Code != 200 || sent.Load() != 1 || reviews.Load() != 2 {
 					t.Fatalf("route failed: %d %s sent=%d reviews=%d", result.Code, result.Body.String(), sent.Load(), reviews.Load())
+				}
+				if len(requestIDs) != 2 || requestIDs[0] == "" || requestIDs[0] != requestIDs[1] {
+					t.Fatalf("expected shared request_id across body reviews: %#v", requestIDs)
+				}
+				if got := result.Header().Get(harnessFlagsHeader); !strings.Contains(got, "destructive_action") {
+					t.Fatalf("harness flags header missing: %q", got)
 				}
 			} else if result.Code < 400 || sent.Load() != 0 {
 				t.Fatalf("constraint bypassed: %s %d sent=%d", mode, result.Code, sent.Load())

@@ -170,9 +170,10 @@ func (p *Proxy) rerouteRefusal(w http.ResponseWriter, client *http.Request, tier
 	if json.Unmarshal(state.body, &original) != nil {
 		return false
 	}
-	verdict, err := p.review(client.Context(), aiuditor.Envelope{Event: "upstream_refusal", Candidates: []string{next.Model},
+	verdict, ctx, err := p.review(client.Context(), aiuditor.Envelope{Event: "upstream_refusal", Candidates: []string{next.Model},
 		Request: aiuditor.Request{Protocol: protocolOfRequest(client), Method: "POST", Path: client.URL.Path, Stream: original.Stream, Headers: aiuditor.FilterHeaders(client.Header), Body: state.body},
 		Routing: aiuditor.Routing{JobClass: record.JobClass, Tier: tier.Name, ModelID: tier.Model, Reason: "upstream refusal"}}, tier, []config.Tier{next}, false)
+	*client = *client.WithContext(ctx)
 	defer verdict.Release()
 	if err != nil || verdict.Action != "reroute" {
 		return false
@@ -194,7 +195,7 @@ func (p *Proxy) rerouteRefusal(w http.ResponseWriter, client *http.Request, tier
 	reason := "upstream refusal"
 	record.Error = &reason
 	p.recordDispatch(client, record)
-	ctx := context.WithValue(client.Context(), budgetContextKey{}, (*sql.DB)(nil))
+	ctx = context.WithValue(client.Context(), budgetContextKey{}, (*sql.DB)(nil))
 	ctx = context.WithValue(ctx, refusalKey{}, refusalState{body: state.body, tried: tried, nextTier: next.Name})
 	retry := client.Clone(ctx)
 	retry.Body = io.NopCloser(bytes.NewReader(state.body))

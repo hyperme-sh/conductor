@@ -18,6 +18,19 @@ func productionFixture(t *testing.T) Envelope {
 	candidate := Candidate{"cheap", "local-model", "local-vendor", "local"}
 	return Envelope{Request: Request{Protocol: "openai.chat", Method: "POST", Path: "/v1/chat/completions", Body: json.RawMessage(`{"messages":[]}`)}, Routing: Routing{JobClass: "parse", Tier: "cheap", ModelID: "local-model"}, Selected: candidate, Metadata: []Candidate{candidate, {"frontier", "remote-model", "vendor", "remote"}}}
 }
+func TestProductionDecodesVerdictFlags(t *testing.T) {
+	env := productionFixture(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"action":"allow","reason":"flagged allow","route":{"allow_models":[{"model_id":"local-model"}]},"flags":[{"flag_id":"11111111-1111-4111-8111-111111111111","category":"destructive_action","severity":"medium","explanation":"may change data"}]}`))
+	}))
+	defer server.Close()
+	verdict, err := (ProductionHTTP{URL: server.URL + "/api/v1/aiuditor/review", Client: server.Client()}).Review(context.Background(), env)
+	defer verdict.Release()
+	if err != nil || len(verdict.Flags) != 1 || verdict.Flags[0].Category != "destructive_action" {
+		t.Fatal("flags missing", err, verdict)
+	}
+}
+
 func TestProductionWireAuthAndProviderConstraint(t *testing.T) {
 	env := productionFixture(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
