@@ -35,7 +35,7 @@ func (op *routeOperation) suggestion(ctx context.Context, class string, local bo
 			return
 		}
 		origin, token := os.Getenv("CONDUCTOR_AI_SERVICE_URL"), os.Getenv("CONDUCTOR_AI_SERVICE_TOKEN")
-		if origin == "" || token == "" {
+		if origin == "" || token == "" || (local && !localReview(config.AIU{Mode: config.AIUModeHTTP, URL: origin})) {
 			return
 		}
 		id := uuid.NewSHA1(tenant, []byte("decision.model_review/"+task.String()+"/"+op.step)).String()

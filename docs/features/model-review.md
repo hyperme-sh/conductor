@@ -12,3 +12,5 @@ retries retain existing routing. The current configuration has one model per
 tier, so a suggestion can only confirm that model. The final AIuditor check
 still applies. The operation keeps the suggestion in memory and uses existing
 routing on timeout, refusal, invalid output or replay.
+
+Local-only requests skip optional advice unless its destination is loopback.

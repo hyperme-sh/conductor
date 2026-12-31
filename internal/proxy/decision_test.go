@@ -52,3 +52,23 @@ func TestOptionalDecision(t *testing.T) {
 		})
 	}
 }
+
+type adviceTransport func(*http.Request) (*http.Response, error)
+
+func (f adviceTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLocalOnlySkipsRemoteAdvice(t *testing.T) {
+	t.Setenv(aiuditor.ServiceTenantEnv, uuid.NewString())
+	t.Setenv("CONDUCTOR_AI_SERVICE_TOKEN", "fixture")
+	t.Setenv("CONDUCTOR_AI_SERVICE_URL", "https://remote.invalid")
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = adviceTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("remote transport used for local-only advice")
+		return nil, nil
+	})
+	op := routeOperation{task: uuid.NewString(), step: "s1"}
+	if got := op.suggestion(context.Background(), "chat", true, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}}); got != "" {
+		t.Fatal(got)
+	}
+}
