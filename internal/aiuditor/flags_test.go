@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestDecodeProductionVerdictAcceptsFlagsAndRejectsUnknownFields(t *testing.T) {
+func TestDecodeProductionVerdictAcceptsFlagsAndIgnoresUnknownFields(t *testing.T) {
 	flagID := "11111111-1111-4111-8111-111111111111"
 	body := []byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"flags":[{"flag_id":"` + flagID + `","category":"destructive_action","severity":"medium","explanation":"may delete data"}]}`)
 	verdict, err := DecodeProductionVerdict(body)
@@ -17,8 +17,23 @@ func TestDecodeProductionVerdictAcceptsFlagsAndRejectsUnknownFields(t *testing.T
 	if _, err := DecodeProductionVerdict(legacy); err != nil {
 		t.Fatal("legacy verdict rejected", err)
 	}
-	if _, err := DecodeProductionVerdict([]byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"extra":true}`)); err == nil {
-		t.Fatal("unknown field accepted")
+	withExtra := []byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"future_field":"v1"}`)
+	if _, err := DecodeProductionVerdict(withExtra); err != nil {
+		t.Fatal("unknown verdict field should be ignored", err)
+	}
+	if _, err := DecodeProductionVerdict([]byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"flags":[{"flag_id":"` + flagID + `","category":"x","severity":"critical","explanation":"bad"}]}`)); err == nil {
+		t.Fatal("malformed known flag field should fail")
+	}
+}
+
+func TestDecodeProductionVerdictDedupesFlagsByCategoryRule(t *testing.T) {
+	body := []byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"flags":[
+		{"flag_id":"11111111-1111-4111-8111-111111111111","category":"destructive_action","rule_id":"destructive.bulk","severity":"medium","explanation":"one"},
+		{"flag_id":"22222222-2222-4222-8222-222222222222","category":"destructive_action","rule_id":"destructive.bulk","severity":"high","explanation":"two"}
+	]}`)
+	verdict, err := DecodeProductionVerdict(body)
+	if err != nil || len(verdict.Flags) != 1 || verdict.Flags[0].Explanation != "one" {
+		t.Fatal("duplicate category+rule not deduped", err, verdict.Flags)
 	}
 }
 
@@ -56,6 +71,20 @@ func TestMergeFlagsDedupesByID(t *testing.T) {
 	merged := MergeFlags([]Flag{a}, []Flag{a, b})
 	if len(merged) != 2 || merged[1].Category != "b" {
 		t.Fatal("merge failed", merged)
+	}
+}
+
+func TestMergeFlagsDedupesCategoryRuleAcrossReviews(t *testing.T) {
+	first := Flag{FlagID: "11111111-1111-4111-8111-111111111111", Category: "destructive_action", Severity: "medium", Explanation: "first"}
+	second := Flag{FlagID: "22222222-2222-4222-8222-222222222222", Category: "destructive_action", Severity: "high", Explanation: "second"}
+	merged := MergeFlags([]Flag{first}, []Flag{second})
+	if len(merged) != 1 || merged[0].Explanation != "first" {
+		t.Fatal("expected one harness flag per category when rule_id absent", merged)
+	}
+	otherRule := Flag{FlagID: "33333333-3333-4333-8333-333333333333", Category: "destructive_action", RuleID: "heuristic.pack", Severity: "medium", Explanation: "third"}
+	merged = MergeFlags([]Flag{first}, []Flag{otherRule})
+	if len(merged) != 2 {
+		t.Fatal("different rule_id under same category should both remain", merged)
 	}
 }
 

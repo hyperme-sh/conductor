@@ -18,6 +18,19 @@ func productionFixture(t *testing.T) Envelope {
 	candidate := Candidate{"cheap", "local-model", "local-vendor", "local"}
 	return Envelope{Request: Request{Protocol: "openai.chat", Method: "POST", Path: "/v1/chat/completions", Body: json.RawMessage(`{"messages":[]}`)}, Routing: Routing{JobClass: "parse", Tier: "cheap", ModelID: "local-model"}, Selected: candidate, Metadata: []Candidate{candidate, {"frontier", "remote-model", "vendor", "remote"}}}
 }
+func TestProductionIgnoresUnknownVerdictField(t *testing.T) {
+	env := productionFixture(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"local-model"}]},"future_contract_field":1}`))
+	}))
+	defer server.Close()
+	verdict, err := (ProductionHTTP{URL: server.URL + "/api/v1/aiuditor/review", Client: server.Client()}).Review(context.Background(), env)
+	defer verdict.Release()
+	if err != nil || verdict.Action != Allow {
+		t.Fatal("unknown verdict fields should not fail closed", err, verdict)
+	}
+}
+
 func TestProductionDecodesVerdictFlags(t *testing.T) {
 	env := productionFixture(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +105,6 @@ func TestProductionRefusesInvalidConstraintsAndServiceFailures(t *testing.T) {
 	for _, body := range []string{
 		`{"action":"allow","reason":"missing route"}`,
 		`{"action":"allow","reason":"both","route":{"allow_models":[],"deny_models":[]}}`,
-		`{"action":"allow","reason":"unknown","route":{"allow_models":[],"extra":true}}`,
 		`{"action":"allow","reason":"bad selector","route":{"allow_models":[{"provider":"vendor","model_id":"remote-model"}]}}`,
 		`{"action":"reroute","reason":"wrong event","allowed_models":["remote-model"],"route":{"allow_models":[{"model_id":"remote-model"}]}}`,
 	} {

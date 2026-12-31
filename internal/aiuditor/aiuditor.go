@@ -380,8 +380,11 @@ func (h HTTP) reviewBytes(ctx context.Context, env Envelope, raw []byte) (Verdic
 		if decodeErr = decoder.Decode(&verdict); decodeErr != nil {
 			decodeErr = fmt.Errorf("aiuditor response was not JSON")
 		} else if decodeErr = validateFlags(verdict.Flags); decodeErr != nil {
-		} else if decodeErr = validateEnterpriseVerdict(verdict); decodeErr != nil {
-		} else if decoder.Decode(new(any)) != io.EOF {
+		} else {
+			verdict.Flags = dedupeFlagsByCategoryRule(verdict.Flags)
+			decodeErr = validateEnterpriseVerdict(verdict)
+		}
+		if decodeErr == nil && decoder.Decode(new(any)) != io.EOF {
 			decodeErr = fmt.Errorf("aiuditor response has trailing content")
 		}
 	}

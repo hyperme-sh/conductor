@@ -29,11 +29,12 @@ The selected route then passes the normal capability, locality, task/output
 budget, credential-origin and protocol checks. A route cannot weaken the
 original hard budget, required capabilities or output cap. The final payload is
 reviewed again for that selected model; a changed rule fails closed rather than
-causing an unbounded routing loop. Both reviews of the same body share one
-Conductor `request_id` for logging and correlation while AIuditor replays
-content-review from its cache key (tenant, user, protocol, canonical body,
-locality, versions) and re-checks route policy. Local-only requests cannot
-contact a remote review authority. Calls
+causing an unbounded routing loop. Route and final-payload checks of the same
+body may share a Conductor `request_id` for logging and correlation only.
+AIuditor reuses stored content-review results from its body/content cache key
+(tenant, user, protocol, canonical body digest, locality, and review versions),
+not from `request_id`, and still re-checks route and access policy on each hop.
+Local-only requests cannot contact a remote review authority. Calls
 on a captured endpoint or an already authorized refusal fallback do not broaden
 into the other tier.
 
@@ -45,8 +46,10 @@ with the returned route constraint. Existing attempt limits and the no-retry-aft
 content rule remain enforced. Refusal text is reduced to a fixed category.
 
 Allow and reroute verdicts may include a `flags` array (category, severity,
-user-safe explanation, stable `flag_id`). Production decoding accepts `flags` and
-the proxy forwards them on `X-Conductor-AIuditor-Flags`. See
+user-safe explanation, stable `flag_id`). Production decoding validates known
+verdict fields, ignores unknown fields, deduplicates flags by category and
+`rule_id` when merging harness output, and the proxy forwards them on
+`X-Conductor-AIuditor-Flags`. See
 [content-review](features/content-review.md) and
 [hyperme-sh/docs design/aiuditor-content-review.md](https://github.com/hyperme-sh/docs/blob/main/design/aiuditor-content-review.md).
 

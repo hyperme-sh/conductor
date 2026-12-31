@@ -24,22 +24,51 @@ const (
 type Flag struct {
 	FlagID      string `json:"flag_id"`
 	Category    string `json:"category"`
+	RuleID      string `json:"rule_id,omitempty"`
 	Severity    string `json:"severity"`
 	Explanation string `json:"explanation"`
 }
 
-// MergeFlags returns existing flags plus added ones, deduplicated by flag_id.
+func flagDedupKey(flag Flag) string {
+	return strings.TrimSpace(flag.Category) + "\x00" + strings.TrimSpace(flag.RuleID)
+}
+
+// dedupeFlagsByCategoryRule keeps the first flag for each category+rule_id in one verdict.
+func dedupeFlagsByCategoryRule(flags []Flag) []Flag {
+	if len(flags) < 2 {
+		return flags
+	}
+	seen := map[string]struct{}{}
+	out := make([]Flag, 0, len(flags))
+	for _, flag := range flags {
+		key := flagDedupKey(flag)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, flag)
+	}
+	return out
+}
+
+// MergeFlags returns existing flags plus added ones, deduplicated by flag_id and category+rule_id.
 func MergeFlags(existing, added []Flag) []Flag {
 	if len(added) == 0 {
 		return existing
 	}
-	seen := map[string]struct{}{}
+	seenID := map[string]struct{}{}
+	seenKey := map[string]struct{}{}
 	out := make([]Flag, 0, len(existing)+len(added))
 	appendUnique := func(flag Flag) {
-		if _, ok := seen[flag.FlagID]; ok {
+		if _, ok := seenID[flag.FlagID]; ok {
 			return
 		}
-		seen[flag.FlagID] = struct{}{}
+		key := flagDedupKey(flag)
+		if _, ok := seenKey[key]; ok {
+			return
+		}
+		seenID[flag.FlagID] = struct{}{}
+		seenKey[key] = struct{}{}
 		out = append(out, flag)
 	}
 	for _, flag := range existing {
@@ -166,10 +195,9 @@ func digestBody(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// DecodeProductionVerdict decodes a strict production verdict, including optional flags.
+// DecodeProductionVerdict decodes a production verdict, validates known fields, and ignores unknown JSON fields.
 func DecodeProductionVerdict(body []byte) (Verdict, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
 	var verdict Verdict
 	if err := dec.Decode(&verdict); err != nil {
 		return Verdict{}, fmt.Errorf("aiuditor response was not JSON")
@@ -177,6 +205,7 @@ func DecodeProductionVerdict(body []byte) (Verdict, error) {
 	if err := validateFlags(verdict.Flags); err != nil {
 		return Verdict{}, err
 	}
+	verdict.Flags = dedupeFlagsByCategoryRule(verdict.Flags)
 	if err := validateEnterpriseVerdict(verdict); err != nil {
 		return Verdict{}, err
 	}
