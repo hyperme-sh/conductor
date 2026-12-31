@@ -14,3 +14,4 @@ still applies. The operation keeps the suggestion in memory and uses existing
 routing on timeout, refusal, invalid output or replay.
 
 Local-only requests skip optional advice unless its destination is loopback.
+Remote destinations require HTTPS. HTTP is supported only on loopback.
