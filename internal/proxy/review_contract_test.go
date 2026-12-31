@@ -44,6 +44,48 @@ func serviceConfig(t *testing.T, upstream string) (config.Config, string) {
 	cfg.AIU.FailClosed = false
 	return cfg, dir
 }
+func TestProductionRoutingDenialIncludesHarnessFlags(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("upstream called on routing denial")
+	}))
+	defer upstream.Close()
+	cfg, dir := serviceConfig(t, upstream.URL)
+	authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"action":"deny","reason":"policy","flags":[{"flag_id":"11111111-1111-4111-8111-111111111111","category":"destructive_action","severity":"low","explanation":"flagged deny"}]}`)
+	}))
+	defer authority.Close()
+	cfg.AIU.Mode = config.AIUModeHTTP
+	cfg.AIU.URL = authority.URL + "/api/v1/aiuditor/review"
+	p := New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, openJournal(t, dir))
+	result := do(p, "/v1/chat/completions", "parse", "task", "step", "", `{"messages":[{"role":"user","content":"hello"}]}`)
+	if result.Code != 403 || !strings.Contains(result.Header().Get(harnessFlagsHeader), "destructive_action") {
+		t.Fatalf("routing denial dropped harness flags: code=%d header=%q", result.Code, result.Header().Get(harnessFlagsHeader))
+	}
+}
+
+func TestProductionEarlyErrorAfterFlaggedReviewIncludesHarnessFlags(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("upstream called after capability refusal")
+	}))
+	defer upstream.Close()
+	cfg, dir := serviceConfig(t, upstream.URL)
+	cfg.Cheap.Capabilities = nil
+	authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"local-small"}]},"flags":[{"flag_id":"11111111-1111-4111-8111-111111111111","category":"destructive_action","severity":"low","explanation":"flagged allow"}]}`)
+	}))
+	defer authority.Close()
+	cfg.AIU.Mode = config.AIUModeHTTP
+	cfg.AIU.URL = authority.URL + "/api/v1/aiuditor/review"
+	p := New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, openJournal(t, dir))
+	req := request("/v1/chat/completions", "parse", "task", "step", "", `{"messages":[{"role":"user","content":"hello"}]}`)
+	req.Header.Set("X-Conductor-Require-Capabilities", "true")
+	result := httptest.NewRecorder()
+	p.ServeHTTP(result, req)
+	if result.Code != http.StatusUnprocessableEntity || !strings.Contains(result.Header().Get(harnessFlagsHeader), "destructive_action") {
+		t.Fatalf("early error dropped harness flags: code=%d header=%q", result.Code, result.Header().Get(harnessFlagsHeader))
+	}
+}
+
 func TestProductionPolicySelectsProviderAndRetainsBudgetChecks(t *testing.T) {
 	for _, mode := range []string{"route", "deny", "unreachable", "budget", "metadata"} {
 		t.Run(mode, func(t *testing.T) {

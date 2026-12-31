@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,9 +63,14 @@ func TestRejectsSecretsAndBadURLs(t *testing.T) {
 	}
 	base = example(t)
 	base["tiers"].(map[string]any)["cheap"].(map[string]any)["base_url"] = "https://example.test/v1"
-	base["aiuditor"] = map[string]any{"mode": "http", "url": "http://127.0.0.1:9/review", "fail_closed": true, "timeout_seconds": 4}
-	if _, err := Load(write(t, dir, "aiu-timeout.json", base)); err == nil || !strings.Contains(err.Error(), "timeout_seconds") {
-		t.Fatal("expected aiuditor timeout above service deadline", err)
+	for _, seconds := range []float64{4, 5} {
+		base = example(t)
+		base["tiers"].(map[string]any)["cheap"].(map[string]any)["base_url"] = "https://example.test/v1"
+		base["aiuditor"] = map[string]any{"mode": "http", "url": "http://127.0.0.1:9/review", "fail_closed": true, "timeout_seconds": seconds}
+		name := fmt.Sprintf("aiu-timeout-%.0f.json", seconds)
+		if _, err := Load(write(t, dir, name, base)); err == nil || !strings.Contains(err.Error(), "timeout_seconds") {
+			t.Fatalf("expected aiuditor timeout above 5s margin (seconds=%v): %v", seconds, err)
+		}
 	}
 	base = example(t)
 	base["listen"] = "0.0.0.0:8787"

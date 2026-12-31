@@ -406,6 +406,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w = deadlineWriter{ResponseWriter: w, idle: writeIdle}
+	w = wrapHarnessFlagWriter(w, &r)
 	if remoteIngress != nil {
 		remoteIngress.ServeHTTP(w, r)
 		return
@@ -2038,6 +2039,9 @@ func contentText(content any) (string, bool) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
+	if hf := findHarnessFlagWriter(w); hf != nil {
+		hf.ensureStamped()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)

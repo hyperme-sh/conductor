@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDecodeProductionVerdictAcceptsFlagsAndIgnoresUnknownFields(t *testing.T) {
@@ -124,7 +125,7 @@ func TestValidateFlagsCategoryLengthUsesCharactersNotBytes(t *testing.T) {
 }
 
 func TestValidReviewHTTPTimeout(t *testing.T) {
-	if ValidReviewHTTPTimeout(DefaultModelReviewDeadline) || !ValidReviewHTTPTimeout(DefaultReviewHTTPTimeout) {
-		t.Fatal("timeout must be strictly above AIuditor deadline")
+	if ValidReviewHTTPTimeout(5*time.Second) || ValidReviewHTTPTimeout(4*time.Second) || !ValidReviewHTTPTimeout(DefaultReviewHTTPTimeout) {
+		t.Fatal("configured timeout must be strictly above 5s")
 	}
 }

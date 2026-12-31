@@ -16,6 +16,53 @@ const harnessFlagsHeader = "X-Conductor-AIuditor-Flags"
 
 type harnessFlagsKey struct{}
 
+// harnessFlagWriter stamps X-Conductor-AIuditor-Flags on the first response write.
+type harnessFlagWriter struct {
+	http.ResponseWriter
+	request **http.Request
+	stamped  bool
+}
+
+func wrapHarnessFlagWriter(w http.ResponseWriter, request **http.Request) http.ResponseWriter {
+	if request == nil || *request == nil {
+		return w
+	}
+	return &harnessFlagWriter{ResponseWriter: w, request: request}
+}
+
+func (h *harnessFlagWriter) Unwrap() http.ResponseWriter { return h.ResponseWriter }
+
+func (h *harnessFlagWriter) ensureStamped() {
+	if h.stamped || h.request == nil || *h.request == nil {
+		return
+	}
+	stampHarnessFlags(h.ResponseWriter, *h.request)
+	h.stamped = true
+}
+
+func (h *harnessFlagWriter) WriteHeader(statusCode int) {
+	h.ensureStamped()
+	h.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (h *harnessFlagWriter) Write(p []byte) (int, error) {
+	h.ensureStamped()
+	return h.ResponseWriter.Write(p)
+}
+
+func findHarnessFlagWriter(w http.ResponseWriter) *harnessFlagWriter {
+	for {
+		if hf, ok := w.(*harnessFlagWriter); ok {
+			return hf
+		}
+		un, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = un.Unwrap()
+	}
+}
+
 func (p *Proxy) productionReview() bool {
 	contract, ok := p.Hop.(interface{ ProductionContract() bool })
 	return ok && contract.ProductionContract()

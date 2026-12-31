@@ -872,7 +872,7 @@ func parseAIU(value any) (AIU, error) {
 	}
 	if !aiuditor.ValidReviewHTTPTimeout(aiu.Timeout) {
 		return AIU{}, fmt.Errorf(
-			"aiuditor.timeout_seconds must be greater than AIuditor model-review deadline (%.0fs); if the service deadline is raised (up to %.0fs), raise this timeout too",
+			"aiuditor.timeout_seconds must be greater than 5 (AIuditor uses one second less as its review deadline, default %.0fs); raise this timeout when the service deadline is raised (up to %.0fs)",
 			aiuditor.DefaultModelReviewDeadline.Seconds(),
 			aiuditor.MaxModelReviewDeadline.Seconds(),
 		)

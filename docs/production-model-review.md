@@ -53,11 +53,11 @@ verdict fields, ignores unknown fields, deduplicates flags by category and
 [content-review](features/content-review.md) and
 [hyperme-sh/docs design/aiuditor-content-review.md](https://github.com/hyperme-sh/docs/blob/main/design/aiuditor-content-review.md).
 
-The default review timeout is six seconds, strictly longer than AIuditor's
-default four-second model-review deadline. `aiuditor.timeout_seconds` must stay
-above the service deadline; config load rejects values at or below four seconds.
-If AIuditor's deadline is raised (up to thirty seconds), raise Conductor's
-timeout by the same margin.
+The default review timeout is six seconds. AIuditor derives its per-review
+deadline as one second less than Conductor's `timeout_seconds` (minimum four
+seconds). Config load rejects `timeout_seconds` at five or below so Conductor
+does not time out before AIuditor finishes. If AIuditor's deadline is raised (up
+to thirty seconds), raise Conductor's timeout by the same margin.
 
 The in-process stub and direct `aiuditor.HTTP` adapter remain explicit unit/legacy
 fixtures. The CLI and a proxy built from HTTP configuration select

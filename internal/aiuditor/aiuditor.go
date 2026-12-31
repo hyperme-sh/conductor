@@ -74,12 +74,16 @@ const DefaultModelReviewDeadline = 4 * time.Second
 // MaxModelReviewDeadline is the upper bound AIuditor operators may configure on the review deadline.
 const MaxModelReviewDeadline = 30 * time.Second
 
-// DefaultReviewHTTPTimeout exceeds DefaultModelReviewDeadline so Conductor outlives AIuditor's work.
+// minConfiguredReviewHTTPTimeout is the largest value config load rejects. AIuditor sets its
+// review deadline one second below the Conductor timeout (but not below DefaultModelReviewDeadline).
+const minConfiguredReviewHTTPTimeout = 5 * time.Second
+
+// DefaultReviewHTTPTimeout exceeds minConfiguredReviewHTTPTimeout so the client outlives AIuditor's work.
 const DefaultReviewHTTPTimeout = 6 * time.Second
 
-// ValidReviewHTTPTimeout reports whether the client timeout is strictly greater than deadline.
+// ValidReviewHTTPTimeout reports whether timeout leaves room for AIuditor's deadline margin.
 func ValidReviewHTTPTimeout(timeout time.Duration) bool {
-	return timeout > DefaultModelReviewDeadline
+	return timeout > minConfiguredReviewHTTPTimeout
 }
 
 // Release drops the HTTP response reservation after the verdict is no longer used.
