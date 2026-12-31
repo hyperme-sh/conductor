@@ -20,7 +20,7 @@ type harnessFlagsKey struct{}
 type harnessFlagWriter struct {
 	http.ResponseWriter
 	request **http.Request
-	stamped  bool
+	stamped bool
 }
 
 func wrapHarnessFlagWriter(w http.ResponseWriter, request **http.Request) http.ResponseWriter {
@@ -167,6 +167,9 @@ func (p *Proxy) reviewChoice(r *http.Request, proto string, prepared []byte, str
 	defer verdict.Release()
 	if err != nil || verdict.Action == aiuditor.Deny {
 		return config.Tier{}, aiuditor.ErrProductionReview
+	}
+	if retry.nextTier == "" && !captured && !moneyLimited {
+		optionalReview(r, decision.JobClass, candidates, verdict.AllowedModels)
 	}
 	for _, candidate := range candidates {
 		if !slices.Contains(verdict.AllowedModels, candidate.Model) {

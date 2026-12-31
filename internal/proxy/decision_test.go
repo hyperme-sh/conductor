@@ -1,0 +1,54 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/hyperme-sh/hypermesh-conductor/internal/aiuditor"
+)
+
+func TestOptionalDecision(t *testing.T) {
+	for _, status := range []string{"suggested", "refused", "invalid_output", "outside", "replay"} {
+		t.Run(status, func(t *testing.T) {
+			tenant := uuid.NewString()
+			t.Setenv(aiuditor.ServiceTenantEnv, tenant)
+			t.Setenv("CONDUCTOR_AI_SERVICE_TOKEN", "synthetic")
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if r.Header.Get("Authorization") != "Bearer synthetic" || r.Header.Get("X-Tenant-ID") != tenant || r.URL.Path != "/internal/v1/decisions" {
+					t.Error("identity or path")
+				}
+				var body map[string]any
+				if json.NewDecoder(r.Body).Decode(&body) != nil || body["decision_class"] != "decision.model_review" {
+					t.Error("request")
+				}
+				outcome, model := status, "a"
+				if status == "outside" {
+					outcome, model = "suggested", "b"
+				}
+				if status == "replay" {
+					outcome = "suggested"
+				}
+				json.NewEncoder(w).Encode(map[string]any{"request_id": body["request_id"], "status": outcome, "replayed": status == "replay", "result": map[string]string{"model_id": model}})
+			}))
+			defer server.Close()
+			t.Setenv("CONDUCTOR_AI_SERVICE_URL", server.URL)
+			op := routeOperation{task: uuid.NewString(), step: "s1"}
+			for i := 0; i < 2; i++ {
+				got := op.suggestion(context.Background(), "chat", false, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}})
+				if (status == "suggested" && got != "a") || (status != "suggested" && got != "") {
+					t.Fatalf("unexpected choice %q", got)
+				}
+			}
+			if calls.Load() != 1 {
+				t.Error("repeated decision")
+			}
+		})
+	}
+}
