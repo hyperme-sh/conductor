@@ -72,6 +72,7 @@ func validateFlags(flags []Flag) error {
 }
 
 type bodyReviewKey struct{}
+type auxiliaryBodyReviewKey struct{}
 
 type bodyReviewState struct {
 	requestID string
@@ -89,10 +90,37 @@ func WithBodyReviewCorrelation(ctx context.Context) context.Context {
 	return context.WithValue(ctx, bodyReviewKey{}, &bodyReviewState{requestID: uuid.NewString()})
 }
 
+// WithAuxiliaryBodyReviewCorrelation isolates summarize/OCR review ids from the parent inference body.
+func WithAuxiliaryBodyReviewCorrelation(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, ok := ctx.Value(auxiliaryBodyReviewKey{}).(*bodyReviewState); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, auxiliaryBodyReviewKey{}, &bodyReviewState{requestID: uuid.NewString()})
+}
+
+func bodyReviewStateFor(ctx context.Context) (*bodyReviewState, bool) {
+	if state, ok := ctx.Value(auxiliaryBodyReviewKey{}).(*bodyReviewState); ok {
+		return state, true
+	}
+	if state, ok := ctx.Value(bodyReviewKey{}).(*bodyReviewState); ok {
+		return state, true
+	}
+	return nil, false
+}
+
 // RequestIDForBody returns the AIuditor request_id for this body generation.
 func RequestIDForBody(ctx context.Context, body []byte) (context.Context, string) {
-	ctx = WithBodyReviewCorrelation(ctx)
-	state := ctx.Value(bodyReviewKey{}).(*bodyReviewState)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	state, ok := bodyReviewStateFor(ctx)
+	if !ok {
+		ctx = WithBodyReviewCorrelation(ctx)
+		state = ctx.Value(bodyReviewKey{}).(*bodyReviewState)
+	}
 	digest := digestBody(body)
 	if state.digest != "" && state.digest != digest {
 		state.requestID = uuid.NewString()

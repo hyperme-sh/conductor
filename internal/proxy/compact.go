@@ -21,27 +21,27 @@ import (
 	"github.com/hyperme-sh/hypermesh-conductor/internal/usage"
 )
 
-func (p *Proxy) maybeCompact(ctx context.Context, client *http.Request, proto string, prepared []byte, taskID, stepID, prefixHash string, selected config.Tier, originalLease string) ([]byte, bool, int, int, error) {
+func (p *Proxy) maybeCompact(ctx context.Context, client *http.Request, proto string, prepared []byte, taskID, stepID, prefixHash string, selected config.Tier, originalLease string) ([]byte, bool, int, int, context.Context, error) {
 	if p.Journal == nil || !p.Config.Cheap.Configured() || selected.TaskTokenLimit > 0 || selected.TaskOutputLimit > 0 || p.Config.Compaction.MaxTailTokens <= 0 {
-		return prepared, false, 0, 0, nil
+		return prepared, false, 0, 0, ctx, nil
 	}
 	if proto != "openai.chat" && proto != "anthropic.messages" {
-		return prepared, false, 0, 0, nil
+		return prepared, false, 0, 0, ctx, nil
 	}
 	obj, err := jsonbody.Parse(prepared)
 	if err != nil {
-		return prepared, false, 0, 0, nil
+		return prepared, false, 0, 0, ctx, nil
 	}
 	plan, err := compact.PlanMessages(obj.Values["messages"], p.Config.Compaction.MaxTailTokens, p.Config.Compaction.RecentMessages)
 	if err != nil || !plan.Needed {
-		return prepared, false, 0, 0, nil
+		return prepared, false, 0, 0, ctx, nil
 	}
 	compactionClient := clientForCompaction(client, p.Config.Cheap, selected)
 	if err := authorizeCompaction(compactionClient, p.Config.Cheap); err != nil {
-		return prepared, false, 0, 0, err
+		return prepared, false, 0, 0, ctx, err
 	}
 	reviewed := gatewayLease(p.Config.Cheap, bodyLease(prepared), originalLease, client)
-	summary, parsed, latency, input, lookups, hits, cached, err := p.tailSummary(ctx, compactionClient, prefixHash, plan.SummaryInput, reviewed)
+	summary, parsed, latency, input, lookups, hits, cached, ctx, err := p.tailSummary(ctx, compactionClient, prefixHash, plan.SummaryInput, reviewed)
 	if !cached {
 		compactID := stepID + ".compact"
 		record := metrics.StepRecord{
@@ -58,41 +58,41 @@ func (p *Proxy) maybeCompact(ctx context.Context, client *http.Request, proto st
 					record.Error = &msg
 					p.journal(record)
 				}
-				return prepared, false, lookups, hits, err
+				return prepared, false, lookups, hits, ctx, err
 			}
 			msg := "compaction request failed"
 			record.Error = &msg
 			p.journal(record)
-			return prepared, false, lookups, hits, nil
+			return prepared, false, lookups, hits, ctx, nil
 		}
 		applyUsage(&record, parsed, p.Config, "cheap")
 		p.journal(record)
 	}
 	if err != nil {
-		return prepared, false, lookups, hits, nil
+		return prepared, false, lookups, hits, ctx, nil
 	}
 	rewritten, err := compact.ApplyMessages(plan, summary)
 	if err != nil {
-		return prepared, false, lookups, hits, nil
+		return prepared, false, lookups, hits, ctx, nil
 	}
 	if err := obj.Set("messages", json.RawMessage(rewritten)); err != nil {
-		return prepared, false, lookups, hits, nil
+		return prepared, false, lookups, hits, ctx, nil
 	}
 	next, err := obj.Marshal()
 	if err != nil {
-		return prepared, false, lookups, hits, nil
+		return prepared, false, lookups, hits, ctx, nil
 	}
 	store, err := history.Open(history.PathFor(p.Journal.Path()))
 	if err != nil {
-		return prepared, false, lookups, hits, nil
+		return prepared, false, lookups, hits, ctx, nil
 	}
 	if err := store.Append(history.Record{
 		TaskID: taskID, StepID: stepID, PrefixSHA256: prefixHash, Summary: summary,
 		OriginalTail: joinRaw(plan.TailRaw),
 	}); err != nil {
-		return prepared, false, lookups, hits, nil
+		return prepared, false, lookups, hits, ctx, nil
 	}
-	return next, true, lookups, hits, nil
+	return next, true, lookups, hits, ctx, nil
 }
 
 // clientForCompaction keeps a caller credential on the cheap call only when
@@ -137,19 +137,19 @@ type compactionInput struct {
 	count      *int
 }
 
-func (p *Proxy) tailSummary(ctx context.Context, client *http.Request, prefixHash, tail, reviewedLease string) (string, usage.Usage, int, compactionInput, int, int, bool, error) {
+func (p *Proxy) tailSummary(ctx context.Context, client *http.Request, prefixHash, tail, reviewedLease string) (string, usage.Usage, int, compactionInput, int, int, bool, context.Context, error) {
 	lookups, hits := 0, 0
 	if p.Notes != nil && p.Notes.Cache != nil {
 		lookups = 1
 		if cached, ok := p.Notes.Cache.Get("sum:" + notes.SummaryKey(prefixHash, tail)); ok && cached != "" {
-			return cached, usage.UncertainUsage(), 0, compactionInput{}, lookups, 1, true, nil
+			return cached, usage.UncertainUsage(), 0, compactionInput{}, lookups, 1, true, ctx, nil
 		}
 	}
-	summary, parsed, latency, input, err := p.cheapSummary(ctx, client, tail, reviewedLease)
+	summary, parsed, latency, input, ctx, err := p.cheapSummary(ctx, client, tail, reviewedLease)
 	if err == nil && p.Notes != nil && p.Notes.Cache != nil {
 		p.Notes.Cache.Put("sum:"+notes.SummaryKey(prefixHash, tail), summary)
 	}
-	return summary, parsed, latency, input, lookups, hits, false, err
+	return summary, parsed, latency, input, lookups, hits, false, ctx, err
 }
 
 type gatewayRejectedError struct{ status int }
@@ -158,7 +158,7 @@ func (e gatewayRejectedError) Error() string {
 	return fmt.Sprintf("gateway rejected the compaction summary: HTTP %d", e.status)
 }
 
-func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, reviewedLease string) (string, usage.Usage, int, compactionInput, error) {
+func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, reviewedLease string) (string, usage.Usage, int, compactionInput, context.Context, error) {
 	var input compactionInput
 	tier := p.Config.Cheap
 	payload := map[string]any{
@@ -173,22 +173,24 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	wire, err := translateTierRequest(translate.ProtoChat, tier, raw)
 	if err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	input.prefixHash, err = hashBody(wire.Protocol, wire.Body)
 	if err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	held := len(wire.Body)
 	if !reserveBody(held) {
-		return "", usage.UncertainUsage(), 0, input, errBodyBudget
+		return "", usage.UncertainUsage(), 0, input, ctx, errBodyBudget
 	}
 	defer func() { releaseBody(held) }()
-	verdict, _, hopErr := p.review(aiuditor.WithResponseBudget(ctx, reserveBody, releaseBody), aiuditor.Envelope{
+	reviewCtx := aiuditor.WithAuxiliaryBodyReviewCorrelation(ctx)
+	reviewCtx = aiuditor.WithResponseBudget(reviewCtx, reserveBody, releaseBody)
+	verdict, reviewCtx, hopErr := p.review(reviewCtx, aiuditor.Envelope{
 		Request: aiuditor.Request{
 			Protocol: wire.Protocol,
 			Method:   http.MethodPost,
@@ -202,49 +204,50 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 		},
 	}, tier, []config.Tier{tier}, false)
 	defer verdict.Release()
+	ctx = mergeHarnessFlags(ctx, harnessFlagsFrom(reviewCtx))
 	bodyToSend := wire.Body
 	if hopErr != nil {
 		if errors.Is(hopErr, aiuditor.ErrResponseBudget) {
-			return "", usage.UncertainUsage(), 0, input, errBodyBudget
+			return "", usage.UncertainUsage(), 0, input, ctx, errBodyBudget
 		}
 		if p.Config.AIU.FailClosed || errors.Is(hopErr, aiuditor.ErrProductionReview) {
-			return "", usage.UncertainUsage(), 0, input, hopErr
+			return "", usage.UncertainUsage(), 0, input, ctx, hopErr
 		}
 	} else if verdict.Action == aiuditor.Deny {
-		return "", usage.UncertainUsage(), 0, input, fmt.Errorf("aiuditor deny: %s", aiuditor.ReasonText(verdict.Reason))
+		return "", usage.UncertainUsage(), 0, input, ctx, fmt.Errorf("aiuditor deny: %s", aiuditor.ReasonText(verdict.Reason))
 	} else if verdict.Action == aiuditor.Modify {
 		if !json.Valid(verdict.Body) {
-			return "", usage.UncertainUsage(), 0, input, fmt.Errorf("aiuditor modify was not JSON")
+			return "", usage.UncertainUsage(), 0, input, ctx, fmt.Errorf("aiuditor modify was not JSON")
 		}
 		forced, err := forceModel(verdict.Body, tier.Model)
 		if err != nil {
-			return "", usage.UncertainUsage(), 0, input, err
+			return "", usage.UncertainUsage(), 0, input, ctx, err
 		}
 		bodyToSend = forced
 		input.prefixHash, err = hashBody(wire.Protocol, forced)
 		if err != nil {
-			return "", usage.UncertainUsage(), 0, input, err
+			return "", usage.UncertainUsage(), 0, input, ctx, err
 		}
 	}
 	outgoingLease := gatewayLease(tier, bodyLease(bodyToSend), reviewedLease, nil)
 	bodyToSend, err = limitOutput(wire.Protocol, bodyToSend, tier.OutputLimit)
 	if err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	if !replaceReservation(held, len(bodyToSend)) {
 		held = 0
-		return "", usage.UncertainUsage(), 0, input, errBodyBudget
+		return "", usage.UncertainUsage(), 0, input, ctx, errBodyBudget
 	}
 	held = len(bodyToSend)
 	raw = nil
 	wire.Body = nil
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tier.BaseURL+"/"+wire.Path, bytes.NewReader(bodyToSend))
 	if err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if _, err := applyGatewayDispatch(req, client, tier, outgoingLease); err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	if tier.Provider == config.ProviderAnthropic || wire.Protocol == translate.ProtoMessages {
 		version := client.Header.Get("anthropic-version")
@@ -255,12 +258,12 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 	}
 	input.count, _, err = p.checkContext(client, req, tier, wire.Protocol, bodyToSend, outgoingLease)
 	if err != nil {
-		return "", usage.UncertainUsage(), 0, input, err
+		return "", usage.UncertainUsage(), 0, input, ctx, err
 	}
 	start := time.Now()
 	resp, err := p.upstreamClient(tier.Timeout, false).Do(req)
 	if err != nil {
-		return "", usage.UncertainUsage(), elapsedMS(start), input, err
+		return "", usage.UncertainUsage(), elapsedMS(start), input, ctx, err
 	}
 	defer resp.Body.Close()
 	body, heldResp, err := readReserved(resp.Body, 1<<20)
@@ -268,7 +271,7 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 	latency := elapsedMS(start)
 	if errors.Is(err, errBodyBudget) {
 		_ = resp.Body.Close()
-		return "", usage.UncertainUsage(), latency, input, err
+		return "", usage.UncertainUsage(), latency, input, ctx, err
 	}
 	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if err == nil && tier.Gateway && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
@@ -277,7 +280,7 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 		if err == nil {
 			err = fmt.Errorf("provider HTTP %d", resp.StatusCode)
 		}
-		return "", usage.UncertainUsage(), latency, input, err
+		return "", usage.UncertainUsage(), latency, input, ctx, err
 	}
 	anthropic := tier.Provider == config.ProviderAnthropic || wire.Protocol == translate.ProtoMessages
 	parsed := usage.ParseOpenAI(body, false)
@@ -286,19 +289,19 @@ func (p *Proxy) cheapSummary(ctx context.Context, client *http.Request, tail, re
 	}
 	var root map[string]any
 	if err := json.Unmarshal(body, &root); err != nil {
-		return "", parsed, latency, input, err
+		return "", parsed, latency, input, ctx, err
 	}
 	if !summaryComplete(root, anthropic) || providerError(body) {
-		return "", parsed, latency, input, fmt.Errorf("compaction summary was incomplete")
+		return "", parsed, latency, input, ctx, fmt.Errorf("compaction summary was incomplete")
 	}
 	text := assistantText(root)
 	if anthropic {
 		text = anthropicSummaryText(root)
 	}
 	if strings.TrimSpace(text) == "" {
-		return "", parsed, latency, input, fmt.Errorf("compaction summary was empty")
+		return "", parsed, latency, input, ctx, fmt.Errorf("compaction summary was empty")
 	}
-	return text, parsed, latency, input, nil
+	return text, parsed, latency, input, ctx, nil
 }
 
 // Reject explicit partial, filtered and tool-call finishes. Some local

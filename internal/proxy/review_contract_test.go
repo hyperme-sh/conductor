@@ -133,7 +133,7 @@ func TestProductionAuxiliaryCallsCarryContractAndStayDenied(t *testing.T) {
 	cfg.AIU.Mode = config.AIUModeHTTP
 	cfg.AIU.URL = authority.URL + "/api/v1/aiuditor/review"
 	p := New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, nil)
-	_, _, _, _, err := p.cheapSummary(context.Background(), httptest.NewRequest("POST", "/v1/chat/completions", nil), "private summary", "")
+	_, _, _, _, _, err := p.cheapSummary(context.Background(), httptest.NewRequest("POST", "/v1/chat/completions", nil), "private summary", "")
 	if err == nil {
 		t.Fatal("summary ignored deny")
 	}

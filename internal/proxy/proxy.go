@@ -628,7 +628,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var memLookups, memHits int
 	var compactErr error
 	if !moneyLimited {
-		next, didCompact, memLookups, memHits, compactErr = p.maybeCompact(r.Context(), r, proto, prepared, taskID, stepID, prelimHash, tier, originalLease)
+		var compactCtx context.Context
+		next, didCompact, memLookups, memHits, compactCtx, compactErr = p.maybeCompact(r.Context(), r, proto, prepared, taskID, stepID, prelimHash, tier, originalLease)
+		if compactCtx != nil {
+			*r = *r.WithContext(mergeHarnessFlags(r.Context(), harnessFlagsFrom(compactCtx)))
+		}
 	}
 	if compactErr != nil {
 		var denied proxyAuthError

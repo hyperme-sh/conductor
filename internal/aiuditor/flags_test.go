@@ -22,6 +22,20 @@ func TestDecodeProductionVerdictAcceptsFlagsAndRejectsUnknownFields(t *testing.T
 	}
 }
 
+func TestAuxiliaryReviewDoesNotMutateParentBodyCorrelation(t *testing.T) {
+	parent := WithBodyReviewCorrelation(context.Background())
+	mainBody := []byte(`{"messages":[]}`)
+	parent, mainID := RequestIDForBody(parent, mainBody)
+	aux := WithAuxiliaryBodyReviewCorrelation(parent)
+	summary := []byte(`{"model":"m","messages":[]}`)
+	aux, summaryID := RequestIDForBody(aux, summary)
+	parent, mainAgain := RequestIDForBody(parent, mainBody)
+	if mainID != mainAgain || summaryID == "" || mainID == summaryID {
+		t.Fatal("parent correlation changed", mainID, mainAgain, summaryID)
+	}
+	_, _ = aux, summary
+}
+
 func TestRequestIDForBodyStableUntilBodyChanges(t *testing.T) {
 	ctx := WithBodyReviewCorrelation(context.Background())
 	body := []byte(`{"messages":[]}`)
