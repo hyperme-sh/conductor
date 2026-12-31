@@ -14,3 +14,9 @@ still applies. The operation keeps the suggestion in memory and uses existing
 routing on timeout, refusal, invalid output or replay.
 
 Local-only requests skip optional advice unless its destination is loopback.
+
+After decision.model_selection is deployed, CONDUCTOR_AI_MODEL_SELECTION=true
+selects that class instead of model review for the operation. The class forms
+part of the stable request ID. Selection uses the same permitted tier and
+existing capability, locality, budget, credential and final review checks.
+A single eligible candidate needs no inference by ai-service.

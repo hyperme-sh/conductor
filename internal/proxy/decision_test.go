@@ -13,6 +13,7 @@ import (
 )
 
 func TestOptionalDecision(t *testing.T) {
+	t.Setenv("CONDUCTOR_AI_MODEL_SELECTION", "false")
 	for _, status := range []string{"suggested", "refused", "invalid_output", "outside", "replay"} {
 		t.Run(status, func(t *testing.T) {
 			tenant := uuid.NewString()
@@ -70,5 +71,32 @@ func TestLocalOnlySkipsRemoteAdvice(t *testing.T) {
 	op := routeOperation{task: uuid.NewString(), step: "s1"}
 	if got := op.suggestion(context.Background(), "chat", true, []aiuditor.Candidate{{Tier: "cheap", ModelID: "a"}}); got != "" {
 		t.Fatal(got)
+	}
+}
+
+func TestSelectOnlyPermittedModelOnce(t *testing.T) {
+	t.Setenv("CONDUCTOR_AI_MODEL_SELECTION", "true")
+	t.Setenv(aiuditor.ServiceTenantEnv, uuid.NewString())
+	t.Setenv("CONDUCTOR_AI_SERVICE_TOKEN", "fixture")
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["decision_class"] != "decision.model_selection" {
+			t.Error("wrong decision class")
+		}
+		json.NewEncoder(w).Encode(map[string]any{"request_id": body["request_id"], "status": "suggested", "result": map[string]string{"model_id": "b"}})
+	}))
+	defer server.Close()
+	t.Setenv("CONDUCTOR_AI_SERVICE_URL", server.URL)
+	op := routeOperation{task: uuid.NewString(), step: "s1"}
+	candidates := []aiuditor.Candidate{{ModelID: "a", Tier: "cheap"}, {ModelID: "b", Tier: "cheap"}}
+	for i := 0; i < 2; i++ {
+		if got := op.suggestion(context.Background(), "chat", false, candidates); got != "b" {
+			t.Fatal(got)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Error("repeated selection")
 	}
 }
