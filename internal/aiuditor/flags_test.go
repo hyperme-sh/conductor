@@ -59,6 +59,22 @@ func TestMergeFlagsDedupesByID(t *testing.T) {
 	}
 }
 
+func TestDecodeProductionVerdictAcceptsEnterpriseFields(t *testing.T) {
+	flagID := "11111111-1111-4111-8111-111111111111"
+	withEnterprise := []byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"flags":[{"flag_id":"` + flagID + `","category":"destructive_action","severity":"medium","explanation":"may change data"}],"enterprise_outcome":"allowed_by_ticket","ticket_id":"CHG-42"}`)
+	verdict, err := DecodeProductionVerdict(withEnterprise)
+	if err != nil || verdict.EnterpriseOutcome != "allowed_by_ticket" || verdict.TicketID != "CHG-42" {
+		t.Fatal("enterprise verdict not accepted", err, verdict)
+	}
+	legacy := []byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]}}`)
+	if _, err := DecodeProductionVerdict(legacy); err != nil {
+		t.Fatal("verdict without enterprise fields rejected", err)
+	}
+	if _, err := DecodeProductionVerdict([]byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"m"}]},"enterprise_outcome":"unknown"}`)); err == nil {
+		t.Fatal("invalid enterprise_outcome accepted")
+	}
+}
+
 func TestValidateFlagsRejectsInvalidSeverity(t *testing.T) {
 	err := validateFlags([]Flag{{FlagID: "11111111-1111-4111-8111-111111111111", Category: "x", Severity: "critical", Explanation: strings.Repeat("e", 4)}})
 	if err == nil {

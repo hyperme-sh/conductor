@@ -31,6 +31,34 @@ func TestProductionDecodesVerdictFlags(t *testing.T) {
 	}
 }
 
+func TestProductionWireOmitsEnterpriseContext(t *testing.T) {
+	env := productionFixture(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]json.RawMessage
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["enterprise_context"] != nil {
+			t.Error("production review must not send enterprise_context")
+		}
+		w.Write([]byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"local-model"}]}}`))
+	}))
+	defer server.Close()
+	if _, err := (ProductionHTTP{URL: server.URL + "/api/v1/aiuditor/review", Client: server.Client()}).Review(context.Background(), env); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProductionDecodesEnterpriseVerdictFields(t *testing.T) {
+	env := productionFixture(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"action":"allow","reason":"ticket","route":{"allow_models":[{"model_id":"local-model"}]},"enterprise_outcome":"permitted_by_role"}`))
+	}))
+	defer server.Close()
+	verdict, err := (ProductionHTTP{URL: server.URL + "/api/v1/aiuditor/review", Client: server.Client()}).Review(context.Background(), env)
+	defer verdict.Release()
+	if err != nil || verdict.EnterpriseOutcome != "permitted_by_role" || verdict.TicketID != "" {
+		t.Fatal("enterprise fields missing", err, verdict)
+	}
+}
+
 func TestProductionWireAuthAndProviderConstraint(t *testing.T) {
 	env := productionFixture(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

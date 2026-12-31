@@ -207,6 +207,10 @@ func (h ProductionHTTP) review(ctx context.Context, env Envelope) (Verdict, erro
 		verdict.Release()
 		return Verdict{}, ErrProductionReview
 	}
+	if err := validateEnterpriseVerdict(verdict); err != nil {
+		verdict.Release()
+		return Verdict{}, ErrProductionReview
+	}
 	verdict.AllowedModels = allowed
 	if len(allowed) == 0 {
 		verdict.Action = Deny

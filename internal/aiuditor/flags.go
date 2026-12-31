@@ -44,6 +44,27 @@ func MergeFlags(existing, added []Flag) []Flag {
 	return out
 }
 
+var enterpriseOutcomes = map[string]struct{}{
+	"permitted_by_role":     {},
+	"allowed_by_ticket":     {},
+	"jit_approval_required": {},
+	"blocked_by_policy":     {},
+}
+
+func validateEnterpriseVerdict(verdict Verdict) error {
+	if verdict.EnterpriseOutcome != "" {
+		if _, ok := enterpriseOutcomes[verdict.EnterpriseOutcome]; !ok {
+			return fmt.Errorf("aiuditor enterprise_outcome is invalid")
+		}
+	}
+	if ticket := strings.TrimSpace(verdict.TicketID); verdict.TicketID != "" {
+		if ticket == "" || len(ticket) > 128 {
+			return fmt.Errorf("aiuditor ticket_id is invalid")
+		}
+	}
+	return nil
+}
+
 func validateFlags(flags []Flag) error {
 	seen := map[string]struct{}{}
 	for _, flag := range flags {
@@ -146,6 +167,9 @@ func DecodeProductionVerdict(body []byte) (Verdict, error) {
 		return Verdict{}, fmt.Errorf("aiuditor response was not JSON")
 	}
 	if err := validateFlags(verdict.Flags); err != nil {
+		return Verdict{}, err
+	}
+	if err := validateEnterpriseVerdict(verdict); err != nil {
 		return Verdict{}, err
 	}
 	if dec.Decode(new(any)) != io.EOF {

@@ -57,13 +57,15 @@ type Envelope struct {
 
 // Verdict is allow, deny, or modify. Modify carries a replacement JSON body.
 type Verdict struct {
-	AllowedModels []string         `json:"allowed_models,omitempty"`
-	Route         *RouteConstraint `json:"route,omitempty"`
-	Flags         []Flag           `json:"flags,omitempty"`
-	release       func()
-	Action        string           `json:"action"`
-	Reason         string          `json:"reason"`
-	Body           json.RawMessage `json:"body,omitempty"`
+	AllowedModels     []string         `json:"allowed_models,omitempty"`
+	Route             *RouteConstraint `json:"route,omitempty"`
+	Flags             []Flag           `json:"flags,omitempty"`
+	EnterpriseOutcome string           `json:"enterprise_outcome,omitempty"`
+	TicketID          string           `json:"ticket_id,omitempty"`
+	release           func()
+	Action            string           `json:"action"`
+	Reason            string           `json:"reason"`
+	Body              json.RawMessage  `json:"body,omitempty"`
 }
 
 // DefaultReviewHTTPTimeout exceeds AIuditor's default model-review deadline (4s).
@@ -367,6 +369,7 @@ func (h HTTP) reviewBytes(ctx context.Context, env Envelope, raw []byte) (Verdic
 		if decodeErr = decoder.Decode(&verdict); decodeErr != nil {
 			decodeErr = fmt.Errorf("aiuditor response was not JSON")
 		} else if decodeErr = validateFlags(verdict.Flags); decodeErr != nil {
+		} else if decodeErr = validateEnterpriseVerdict(verdict); decodeErr != nil {
 		} else if decoder.Decode(new(any)) != io.EOF {
 			decodeErr = fmt.Errorf("aiuditor response has trailing content")
 		}
