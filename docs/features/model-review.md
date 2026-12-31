@@ -22,4 +22,4 @@ existing capability, locality, budget, credential and final review checks.
 A single eligible candidate needs no inference by ai-service.
 
 
-Remote destinations require HTTPS. HTTP is supported only on loopback.
+All destinations require HTTPS, including loopback.
