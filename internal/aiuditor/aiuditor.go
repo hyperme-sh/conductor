@@ -68,8 +68,19 @@ type Verdict struct {
 	Body              json.RawMessage  `json:"body,omitempty"`
 }
 
-// DefaultReviewHTTPTimeout exceeds AIuditor's default model-review deadline (4s).
+// DefaultModelReviewDeadline matches AIuditor's default per-review deadline (model + content path).
+const DefaultModelReviewDeadline = 4 * time.Second
+
+// MaxModelReviewDeadline is the upper bound AIuditor operators may configure on the review deadline.
+const MaxModelReviewDeadline = 30 * time.Second
+
+// DefaultReviewHTTPTimeout exceeds DefaultModelReviewDeadline so Conductor outlives AIuditor's work.
 const DefaultReviewHTTPTimeout = 6 * time.Second
+
+// ValidReviewHTTPTimeout reports whether the client timeout is strictly greater than deadline.
+func ValidReviewHTTPTimeout(timeout time.Duration) bool {
+	return timeout > DefaultModelReviewDeadline
+}
 
 // Release drops the HTTP response reservation after the verdict is no longer used.
 func (v Verdict) Release() {

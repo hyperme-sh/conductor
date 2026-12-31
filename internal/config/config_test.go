@@ -61,6 +61,12 @@ func TestRejectsSecretsAndBadURLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	base = example(t)
+	base["tiers"].(map[string]any)["cheap"].(map[string]any)["base_url"] = "https://example.test/v1"
+	base["aiuditor"] = map[string]any{"mode": "http", "url": "http://127.0.0.1:9/review", "fail_closed": true, "timeout_seconds": 4}
+	if _, err := Load(write(t, dir, "aiu-timeout.json", base)); err == nil || !strings.Contains(err.Error(), "timeout_seconds") {
+		t.Fatal("expected aiuditor timeout above service deadline", err)
+	}
+	base = example(t)
 	base["listen"] = "0.0.0.0:8787"
 	if _, err := Load(write(t, dir, "listen.json", base)); err == nil {
 		t.Fatal("expected loopback rejection")

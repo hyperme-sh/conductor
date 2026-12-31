@@ -870,6 +870,13 @@ func parseAIU(value any) (AIU, error) {
 		}
 		aiu.Timeout = time.Duration(number * float64(time.Second))
 	}
+	if !aiuditor.ValidReviewHTTPTimeout(aiu.Timeout) {
+		return AIU{}, fmt.Errorf(
+			"aiuditor.timeout_seconds must be greater than AIuditor model-review deadline (%.0fs); if the service deadline is raised (up to %.0fs), raise this timeout too",
+			aiuditor.DefaultModelReviewDeadline.Seconds(),
+			aiuditor.MaxModelReviewDeadline.Seconds(),
+		)
+	}
 	if aiu.Mode == AIUModeHTTP {
 		if err := validateHTTPURL(aiu.URL); err != nil {
 			return AIU{}, fmt.Errorf("aiuditor.url: %w", err)

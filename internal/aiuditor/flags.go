@@ -9,8 +9,15 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+)
+
+const (
+	maxFlagCategoryChars    = 128
+	maxFlagExplanationChars = 512
+	maxTicketIDChars        = 128
 )
 
 // Flag is a harness-visible content-review signal. It carries no prompt text.
@@ -58,7 +65,7 @@ func validateEnterpriseVerdict(verdict Verdict) error {
 		}
 	}
 	if ticket := strings.TrimSpace(verdict.TicketID); verdict.TicketID != "" {
-		if ticket == "" || len(ticket) > 128 {
+		if ticket == "" || utf8.RuneCountInString(ticket) > maxTicketIDChars {
 			return fmt.Errorf("aiuditor ticket_id is invalid")
 		}
 	}
@@ -76,7 +83,7 @@ func validateFlags(flags []Flag) error {
 		}
 		seen[flag.FlagID] = struct{}{}
 		category := strings.TrimSpace(flag.Category)
-		if category == "" || len(category) > 128 {
+		if category == "" || utf8.RuneCountInString(category) > maxFlagCategoryChars {
 			return fmt.Errorf("aiuditor flag category is invalid")
 		}
 		switch flag.Severity {
@@ -85,7 +92,7 @@ func validateFlags(flags []Flag) error {
 			return fmt.Errorf("aiuditor flag severity is invalid")
 		}
 		explanation := strings.TrimSpace(flag.Explanation)
-		if explanation == "" || len(explanation) > 512 {
+		if explanation == "" || utf8.RuneCountInString(explanation) > maxFlagExplanationChars {
 			return fmt.Errorf("aiuditor flag explanation is invalid")
 		}
 	}
@@ -132,7 +139,8 @@ func bodyReviewStateFor(ctx context.Context) (*bodyReviewState, bool) {
 	return nil, false
 }
 
-// RequestIDForBody returns the AIuditor request_id for this body generation.
+// RequestIDForBody returns Conductor's request_id for this body generation (logging and correlation).
+// AIuditor content-review replay uses its own cache key from tenant, user, protocol, body, locality, and versions.
 func RequestIDForBody(ctx context.Context, body []byte) (context.Context, string) {
 	if ctx == nil {
 		ctx = context.Background()

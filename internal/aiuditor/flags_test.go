@@ -81,3 +81,21 @@ func TestValidateFlagsRejectsInvalidSeverity(t *testing.T) {
 		t.Fatal("invalid severity accepted")
 	}
 }
+
+func TestValidateFlagsCategoryLengthUsesCharactersNotBytes(t *testing.T) {
+	longRunes := strings.Repeat("é", maxFlagCategoryChars+1)
+	err := validateFlags([]Flag{{FlagID: "11111111-1111-4111-8111-111111111111", Category: longRunes, Severity: "low", Explanation: "ok"}})
+	if err == nil {
+		t.Fatal("expected category char limit")
+	}
+	okCategory := strings.Repeat("€", maxFlagCategoryChars)
+	if err := validateFlags([]Flag{{FlagID: "11111111-1111-4111-8111-111111111111", Category: okCategory, Severity: "low", Explanation: strings.Repeat("x", maxFlagExplanationChars)}}); err != nil {
+		t.Fatal("expected unicode within limits", err)
+	}
+}
+
+func TestValidReviewHTTPTimeout(t *testing.T) {
+	if ValidReviewHTTPTimeout(DefaultModelReviewDeadline) || !ValidReviewHTTPTimeout(DefaultReviewHTTPTimeout) {
+		t.Fatal("timeout must be strictly above AIuditor deadline")
+	}
+}

@@ -61,7 +61,10 @@ Response:
 ```
 
 Production AIuditor may also return `flags` (harness-visible review signals). See
-[features/content-review.md](features/content-review.md).
+[features/content-review.md](features/content-review.md). `aiuditor.timeout_seconds`
+must exceed AIuditor's model-review deadline (see that doc). Content-review
+caching is keyed on AIuditor's side by body and context; Conductor's `request_id`
+is correlation only.
 
 `action` is `allow`, `deny`, or `modify`. `modify` includes `body`, a replacement JSON object. Any other action is treated as an unreachable hop.
 
