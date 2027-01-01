@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -36,13 +35,12 @@ func (op *routeOperation) suggestion(ctx context.Context, class string, local bo
 		if err != nil || tenant == uuid.Nil {
 			return
 		}
-		origin, token := os.Getenv("CONDUCTOR_AI_SERVICE_URL"), os.Getenv("CONDUCTOR_AI_SERVICE_TOKEN")
-		destination, err := url.Parse(origin)
-		if err != nil || token == "" || destination.Hostname() == "" || destination.User != nil {
+		origin, token, err := config.DecisionService()
+		if err != nil || origin == "" {
 			return
 		}
 		loopback := localReview(config.AIU{Mode: config.AIUModeHTTP, URL: origin})
-		if destination.Scheme != "https" || (local && !loopback) {
+		if local && !loopback {
 			return
 		}
 		decisionClass := "decision.model_review"

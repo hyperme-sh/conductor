@@ -5,6 +5,9 @@
 After deployment of decision.model_review, set CONDUCTOR_AI_SERVICE_URL and a
 distinct CONDUCTOR_AI_SERVICE_TOKEN bearer for the existing
 CONDUCTOR_AIUDITOR_TENANT_ID tenant. Leave the URL unset to disable the call.
+When the URL is set, startup and reload require an HTTPS URL without
+embedded credentials and a nonblank token. Errors name the setting and
+omit its value.
 
 Production routing asks for advice at most once per task step with a linked UUID.
 The [trusted issuer](https://github.com/hyperme-sh/plane/blob/main/docs/features/ai-decision-journal.md#issuer-task-binding)
