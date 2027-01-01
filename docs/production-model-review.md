@@ -54,12 +54,12 @@ restrictions use `action: "deny"`; new fields must not block without that. See
 [content-review](features/content-review.md) and
 [hyperme-sh/docs design/aiuditor-content-review.md](https://github.com/hyperme-sh/docs/blob/main/design/aiuditor-content-review.md).
 
-The default Conductor review HTTP timeout is six seconds
+The default Conductor review HTTP timeout is ten seconds
 (`aiuditor.timeout_seconds`). Conductor does not pass this to AIuditor. Config
-load rejects `timeout_seconds` at five or below. AIuditor's model-review
+load rejects `timeout_seconds` below ten. AIuditor's model-review
 deadline is configured on the service (`AIUDITOR_REVIEW_DEADLINE_SECONDS`,
-default four seconds, capped by `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS`,
-default six seconds). Operators keep Conductor's timeout above that effective
+cascade default eight seconds, capped by `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS`,
+default ten seconds). Operators keep Conductor's timeout above that effective
 deadline and raise Conductor and AIuditor settings together when extending
 deadlines (up to thirty seconds on AIuditor).
 

@@ -15,6 +15,20 @@ import (
 const harnessFlagsHeader = "X-Conductor-AIuditor-Flags"
 
 type harnessFlagsKey struct{}
+type reviewConversationKey struct{}
+
+// Capture harness metadata before filtering headers. Retries inherit the context.
+func withReviewConversation(r *http.Request) *http.Request {
+	const header = "X-Conductor-Conversation"
+	id := r.Header.Get(header)
+	if id == "" {
+		return r
+	}
+	clean := r.WithContext(context.WithValue(r.Context(), reviewConversationKey{}, id))
+	clean.Header = r.Header.Clone()
+	clean.Header.Del(header)
+	return clean
+}
 
 // harnessFlagWriter stamps X-Conductor-AIuditor-Flags on the first response write.
 type harnessFlagWriter struct {
@@ -114,6 +128,7 @@ func (p *Proxy) review(ctx context.Context, env aiuditor.Envelope, selected conf
 		return verdict, ctx, err
 	}
 	var err error
+	env.ConversationID, _ = ctx.Value(reviewConversationKey{}).(string)
 	ctx, env.RequestID = aiuditor.RequestIDForBody(ctx, env.Request.Body)
 	env.Selected, err = policyCandidate(selected)
 	if err != nil {

@@ -46,45 +46,48 @@ type Routing struct {
 
 // Envelope is the HTTP body posted to AIuditor.
 type Envelope struct {
-	Metadata   []Candidate `json:"-"`
-	Selected   Candidate `json:"-"`
-	RequestID  string      `json:"-"`
-	Event      string      `json:"event,omitempty"`
-	Candidates []string    `json:"candidates,omitempty"`
-	Request    Request     `json:"request"`
-	Routing    Routing     `json:"routing"`
+	ConversationID string      `json:"-"`
+	Metadata       []Candidate `json:"-"`
+	Selected       Candidate   `json:"-"`
+	RequestID      string      `json:"-"`
+	Event          string      `json:"event,omitempty"`
+	Candidates     []string    `json:"candidates,omitempty"`
+	Request        Request     `json:"request"`
+	Routing        Routing     `json:"routing"`
+}
+
+// ConsultSummary is optional, informational metadata supplied by AIuditor.
+type ConsultSummary struct {
+	Result string `json:"result"`
+	Text   string `json:"text"`
 }
 
 // Verdict is allow, deny, or modify. Modify carries a replacement JSON body.
 type Verdict struct {
+	ConsultSummary    *ConsultSummary  `json:"-"`
 	AllowedModels     []string         `json:"allowed_models,omitempty"`
 	Route             *RouteConstraint `json:"route,omitempty"`
 	Flags             []Flag           `json:"flags,omitempty"`
 	EnterpriseOutcome string           `json:"enterprise_outcome,omitempty"`
 	TicketID          string           `json:"ticket_id,omitempty"`
 	release           func()
-	Action            string           `json:"action"`
-	Reason            string           `json:"reason"`
-	Body              json.RawMessage  `json:"body,omitempty"`
+	Action            string          `json:"action"`
+	Reason            string          `json:"reason"`
+	Body              json.RawMessage `json:"body,omitempty"`
 }
 
 // DefaultModelReviewDeadline matches AIuditor's default per-review deadline (model + content path).
-const DefaultModelReviewDeadline = 4 * time.Second
+const DefaultModelReviewDeadline = 8 * time.Second
 
 // MaxModelReviewDeadline is the upper bound AIuditor operators may configure on the review deadline.
 const MaxModelReviewDeadline = 30 * time.Second
 
-// minConfiguredReviewHTTPTimeout is the largest client timeout config load rejects.
-// Conductor never sends this timeout. AIuditor sets its own deadline (default 4s),
-// capped one second below AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS (default 6s).
-const minConfiguredReviewHTTPTimeout = 5 * time.Second
-
-// DefaultReviewHTTPTimeout exceeds minConfiguredReviewHTTPTimeout so the client outlives AIuditor's work.
-const DefaultReviewHTTPTimeout = 6 * time.Second
+// DefaultReviewHTTPTimeout is also the minimum configured review timeout.
+const DefaultReviewHTTPTimeout = 10 * time.Second
 
 // ValidReviewHTTPTimeout reports whether timeout leaves room for AIuditor's deadline margin.
 func ValidReviewHTTPTimeout(timeout time.Duration) bool {
-	return timeout > minConfiguredReviewHTTPTimeout
+	return timeout >= DefaultReviewHTTPTimeout
 }
 
 // Release drops the HTTP response reservation after the verdict is no longer used.

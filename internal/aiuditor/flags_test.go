@@ -125,7 +125,26 @@ func TestValidateFlagsCategoryLengthUsesCharactersNotBytes(t *testing.T) {
 }
 
 func TestValidReviewHTTPTimeout(t *testing.T) {
-	if ValidReviewHTTPTimeout(5*time.Second) || ValidReviewHTTPTimeout(4*time.Second) || !ValidReviewHTTPTimeout(DefaultReviewHTTPTimeout) {
-		t.Fatal("configured timeout must be strictly above 5s")
+	if ValidReviewHTTPTimeout(10*time.Second-time.Nanosecond) || DefaultReviewHTTPTimeout != 10*time.Second || !ValidReviewHTTPTimeout(DefaultReviewHTTPTimeout) {
+		t.Fatal("configured timeout must be at least 10s")
+	}
+}
+
+func TestDecodeProductionConsultSummary(t *testing.T) {
+	for _, result := range []string{"clear", "flag", "block", "incomplete"} {
+		body := `{"action":"allow","consult_summary":{"result":"` + result + `","text":"  service wording  "}}`
+		v, err := DecodeProductionVerdict([]byte(body))
+		if err != nil || v.Action != "allow" || v.ConsultSummary == nil || v.ConsultSummary.Result != result || v.ConsultSummary.Text != "  service wording  " {
+			t.Fatalf("lost supplied summary for %s or changed verdict: %v", result, err)
+		}
+	}
+	for _, optional := range []string{"", `,"consult_summary":null`, `,"consult_summary":1`, `,"consult_summary":{"result":"flag"}`, `,"consult_summary":{"text":"x","result":"other"}`, `,"consult_summary":{"result":"clear","text":42}`} {
+		v, err := DecodeProductionVerdict([]byte(`{"action":"deny"` + optional + `}`))
+		if err != nil || v.Action != "deny" || v.ConsultSummary != nil {
+			t.Fatalf("optional metadata affected deny: %v", err)
+		}
+		if _, err := DecodeProductionVerdict([]byte(`{"action":"allow","enterprise_outcome":"invalid"` + optional + `}`)); err == nil {
+			t.Fatal("accepted invalid verdict")
+		}
 	}
 }

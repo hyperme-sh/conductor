@@ -63,13 +63,13 @@ func TestRejectsSecretsAndBadURLs(t *testing.T) {
 	}
 	base = example(t)
 	base["tiers"].(map[string]any)["cheap"].(map[string]any)["base_url"] = "https://example.test/v1"
-	for _, seconds := range []float64{4, 5} {
+	for _, seconds := range []float64{4, 5, 6, 8, 9} {
 		base = example(t)
 		base["tiers"].(map[string]any)["cheap"].(map[string]any)["base_url"] = "https://example.test/v1"
 		base["aiuditor"] = map[string]any{"mode": "http", "url": "http://127.0.0.1:9/review", "fail_closed": true, "timeout_seconds": seconds}
 		name := fmt.Sprintf("aiu-timeout-%.0f.json", seconds)
-		if _, err := Load(write(t, dir, name, base)); err == nil || !strings.Contains(err.Error(), "timeout_seconds") {
-			t.Fatalf("expected aiuditor timeout above 5s margin (seconds=%v): %v", seconds, err)
+		if _, err := Load(write(t, dir, name, base)); err == nil || !strings.Contains(err.Error(), "aiuditor.timeout_seconds") {
+			t.Fatalf("expected aiuditor timeout of at least 10s (seconds=%v): %v", seconds, err)
 		}
 	}
 	base = example(t)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -63,6 +64,9 @@ func (h ProductionHTTP) Review(ctx context.Context, env Envelope) (Verdict, erro
 	verdict, err := h.review(ctx, env)
 	if err != nil {
 		verdict.Release()
+		if errors.Is(err, ErrProductionReview) {
+			return Verdict{}, err
+		}
 		return Verdict{}, ErrProductionReview
 	}
 	return verdict, nil
@@ -80,8 +84,11 @@ func (h ProductionHTTP) review(ctx context.Context, env Envelope) (Verdict, erro
 	}
 	token := os.Getenv(ServiceTokenEnv)
 	tenant, err := uuid.Parse(os.Getenv(ServiceTenantEnv))
-	if len(token) < 32 || len(token) > 4096 || strings.ContainsAny(token, "\r\n") || err != nil || tenant == uuid.Nil {
-		return Verdict{}, ErrProductionReview
+	if len(token) < 32 || len(token) > 4096 || strings.ContainsAny(token, "\r\n") {
+		return Verdict{}, fmt.Errorf("%w: missing or invalid %s", ErrProductionReview, ServiceTokenEnv)
+	}
+	if err != nil || tenant == uuid.Nil {
+		return Verdict{}, fmt.Errorf("%w: missing or invalid %s", ErrProductionReview, ServiceTenantEnv)
 	}
 	if !validCandidate(env.Selected) || env.Selected.ModelID != env.Routing.ModelID || env.Selected.Tier != env.Routing.Tier || len(env.Metadata) == 0 || len(env.Metadata) > 128 {
 		return Verdict{}, ErrProductionReview
@@ -122,6 +129,9 @@ func (h ProductionHTTP) review(ctx context.Context, env Envelope) (Verdict, erro
 		requestID = uuid.NewString()
 	}
 	wire := map[string]any{"request_id": requestID, "event": event, "purpose": "renter", "request": env.Request, "routing": routing, "candidates": env.Metadata}
+	if env.ConversationID != "" {
+		wire["conversation_id"] = env.ConversationID
+	}
 	if refusal != nil {
 		wire["refusal"] = refusal
 	}

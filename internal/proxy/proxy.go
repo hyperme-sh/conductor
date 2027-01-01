@@ -408,7 +408,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		r = clean
+		r = withReviewConversation(clean)
 	}
 	if !p.prepareCapture(w, &r) {
 		return
