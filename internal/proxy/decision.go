@@ -43,12 +43,16 @@ func (op *routeOperation) suggestion(ctx context.Context, class string, local bo
 		if local && !loopback {
 			return
 		}
-		id := uuid.NewSHA1(tenant, []byte("decision.model_review/"+task.String()+"/"+op.step)).String()
+		decisionClass := "decision.model_review"
+		if os.Getenv("CONDUCTOR_AI_MODEL_SELECTION") == "true" {
+			decisionClass = "decision.model_selection"
+		}
+		id := uuid.NewSHA1(tenant, []byte(decisionClass+"/"+task.String()+"/"+op.step)).String()
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
 		deadline, _ := ctx.Deadline()
 		data, err := json.Marshal(map[string]any{
-			"request_id": id, "decision_class": "decision.model_review", "deadline_at": deadline,
+			"request_id": id, "decision_class": decisionClass, "deadline_at": deadline,
 			"subject": map[string]any{"tenant_id": tenant, "task_id": task, "local_only": local},
 			"input":   map[string]any{"prompt_class": class, "current_model": candidates[0].ModelID, "candidates": candidates},
 		})
