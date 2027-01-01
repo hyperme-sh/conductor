@@ -263,3 +263,30 @@ func TestPolicyMetadataParsing(t *testing.T) {
 		t.Fatal("metadata lost", err)
 	}
 }
+
+func TestDecisionServiceStartup(t *testing.T) {
+	for _, tc := range []struct{ name, origin, token, setting string }{
+		{"disabled", "", "", ""},
+		{"enabled", "https://advice.invalid", "fixture", ""},
+		{"missing", "https://advice.invalid", "", "CONDUCTOR_AI_SERVICE_TOKEN"},
+		{"blank", "https://advice.invalid", "  ", "CONDUCTOR_AI_SERVICE_TOKEN"},
+		{"cleartext", "http://localhost", "fixture", "CONDUCTOR_AI_SERVICE_URL"},
+		{"malformed", "https://%", "fixture", "CONDUCTOR_AI_SERVICE_URL"},
+		{"userinfo", "https://user:fixture@advice.invalid", "fixture", "CONDUCTOR_AI_SERVICE_URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CONDUCTOR_AI_SERVICE_URL", tc.origin)
+			t.Setenv("CONDUCTOR_AI_SERVICE_TOKEN", tc.token)
+			_, err := Load(filepath.Join("..", "..", "examples", "endpoints.json"))
+			if tc.setting == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.setting) || strings.Contains(err.Error(), "fixture") {
+				t.Fatalf("expected setting %s without credentials, got %v", tc.setting, err)
+			}
+		})
+	}
+}
