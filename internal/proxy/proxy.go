@@ -402,7 +402,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "cross-origin request denied", http.StatusForbidden)
 		return
 	}
-	if _, ok := protocolOf(r.Method, r.URL.Path); ok || strings.HasPrefix(r.URL.Path, "/capture/") {
+	if _, ok := protocolOf(r.Method, r.URL.Path); ok || r.URL.Path == "/v1/ocr" || strings.HasPrefix(r.URL.Path, "/capture/") {
 		clean, err := aiuditor.TakeBrowserSession(r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)

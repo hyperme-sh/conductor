@@ -14,6 +14,9 @@ func TestNativeOCRPublicContract(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
+		if r.Header.Get("Authorization") != "" || r.Header.Get("X-Auth-Session-Token") != "" {
+			t.Error("browser session reached OCR provider")
+		}
 		if r.URL.Path != "/v1/ocr" {
 			t.Error(r.URL.Path)
 		}
@@ -27,7 +30,10 @@ func TestNativeOCRPublicContract(t *testing.T) {
 	p := New(cfg, nil, nil)
 	body := `{"document":{"type":"document_url","document_url":"data:application/pdf;base64,cGRm"},"required_outputs":["text","tables","bounding_boxes"],"local_only":true}`
 	rec := httptest.NewRecorder()
-	p.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/ocr", strings.NewReader(body)))
+	req := httptest.NewRequest("POST", "/v1/ocr", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer synthetic-browser-user")
+	req.Header.Set("X-Auth-Session-Token", "synthetic-browser-session")
+	p.ServeHTTP(rec, req)
 	if rec.Code != 200 || calls != 1 || !strings.Contains(rec.Body.String(), "<table>") {
 		t.Fatalf("%d %d %s", rec.Code, calls, rec.Body.String())
 	}
