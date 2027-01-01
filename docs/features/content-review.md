@@ -19,3 +19,18 @@ When AIuditor has content review **off**, responses omit `flags` and behavior ma
 
 - [Production model review](../production-model-review.md)
 - [AIuditor hop](../aiuditor.md)
+## Browser verification
+
+For a browser session, send the tenant session in `Authorization: Bearer …`
+and the original session in `X-Auth-Session-Token` together on the inference
+request. The second header reserves the pair for review. Conductor removes
+both before provider selection and adds them only to the outer HTTPS request
+for a remote production-contract review, alongside its service and tenant
+headers. AIuditor verifies the pair through Auth. Local reviews and the
+legacy adapter receive neither header. Redirects are disabled.
+
+An Authorization header alone still means a provider credential. Do not
+pair provider credentials with a browser session token. Use a configured
+provider credential for browser calls. Missing or ambiguous bearer values
+with a session token return HTTP 400. Service-only callers remain supported
+and cannot satisfy identity-gated flags.
