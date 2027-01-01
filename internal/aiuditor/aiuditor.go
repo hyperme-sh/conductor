@@ -74,8 +74,9 @@ const DefaultModelReviewDeadline = 4 * time.Second
 // MaxModelReviewDeadline is the upper bound AIuditor operators may configure on the review deadline.
 const MaxModelReviewDeadline = 30 * time.Second
 
-// minConfiguredReviewHTTPTimeout is the largest value config load rejects. AIuditor sets its
-// review deadline one second below the Conductor timeout (but not below DefaultModelReviewDeadline).
+// minConfiguredReviewHTTPTimeout is the largest client timeout config load rejects.
+// Conductor never sends this timeout. AIuditor sets its own deadline (default 4s),
+// capped one second below AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS (default 6s).
 const minConfiguredReviewHTTPTimeout = 5 * time.Second
 
 // DefaultReviewHTTPTimeout exceeds minConfiguredReviewHTTPTimeout so the client outlives AIuditor's work.

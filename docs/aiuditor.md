@@ -67,6 +67,12 @@ deadline (`AIUDITOR_REVIEW_DEADLINE_SECONDS`, capped by
 `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS` on the service; Conductor does not
 send its timeout to AIuditor). Content-review caching is keyed on AIuditor's side
 by body and context; Conductor's `request_id` is correlation only.
+Before rollout, check the `aiuditor.timeout_seconds` field in each deployed endpoint
+file, including desktop copies and mounted configuration. An omitted value uses
+6 seconds. Replace explicit values at or below 5 with 6 or higher and match
+`AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS` on AIuditor. Deploy the updated
+Conductor before enabling content review.
+
 
 `action` is `allow`, `deny`, or `modify`. `modify` includes `body`, a replacement JSON object. Any other action is treated as an unreachable hop.
 
