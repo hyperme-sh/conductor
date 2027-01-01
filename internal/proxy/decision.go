@@ -109,7 +109,7 @@ func optionalReview(r *http.Request, class string, candidates []config.Tier, all
 	}
 	var eligible []aiuditor.Candidate
 	for _, tier := range candidates {
-		if tier.Name != candidates[0].Name {
+		if tier.Name != candidates[0].Name || (len(eligible) > 0 && tier.Model == candidates[0].Model) {
 			continue
 		}
 		for _, model := range allowed {
@@ -123,7 +123,7 @@ func optionalReview(r *http.Request, class string, candidates []config.Tier, all
 			}
 		}
 	}
-	if len(eligible) == 0 || eligible[0].ModelID != candidates[0].Model {
+	if len(eligible) < 2 || eligible[0].ModelID != candidates[0].Model {
 		return
 	}
 	choice := op.suggestion(r.Context(), class, r.Header.Get("X-Conductor-Local-Only") == "true", eligible)
