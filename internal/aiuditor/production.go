@@ -46,12 +46,17 @@ func (ProductionHTTP) ProductionContract() bool { return true }
 type authenticatedTransport struct {
 	base          http.RoundTripper
 	token, tenant string
+	session       browserSession
 }
 
 func (t authenticatedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	request = request.Clone(request.Context())
 	request.Header.Set("X-Internal-Token", t.token)
 	request.Header.Set("X-Tenant-ID", t.tenant)
+	if t.session.token != "" {
+		request.Header.Set("Authorization", t.session.authorization)
+		request.Header.Set("X-Auth-Session-Token", t.session.token)
+	}
 	return t.base.RoundTrip(request)
 }
 func (h ProductionHTTP) Review(ctx context.Context, env Envelope) (Verdict, error) {
@@ -132,7 +137,11 @@ func (h ProductionHTTP) review(ctx context.Context, env Envelope) (Verdict, erro
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	client.Transport = authenticatedTransport{base, token, tenant.String()}
+	transport := authenticatedTransport{base: base, token: token, tenant: tenant.String()}
+	if env.Selected.Locality == "remote" {
+		transport.session, _ = ctx.Value(sessionKey{}).(browserSession)
+	}
+	client.Transport = transport
 	// Reuse the bounded transport and aggregate response budget. Only the serialized
 	// envelope differs from the explicit legacy adapter.
 	legacy := HTTP{URL: h.URL, Timeout: h.Timeout, Client: &client, strict: true}
