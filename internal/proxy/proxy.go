@@ -523,6 +523,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Context().Value(routeOperationKey{}) == nil {
+		r = r.WithContext(context.WithValue(r.Context(), routeOperationKey{}, &routeOperation{task: taskID, step: stepID}))
+	}
 	r = r.WithContext(aiuditor.WithBodyReviewCorrelation(r.Context()))
 	previousTier := tier.Name
 	tier, err = p.reviewChoice(r, proto, prepared, boolField(obj, "stream"), decision, tier)

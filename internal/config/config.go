@@ -248,8 +248,28 @@ func (c Config) Rate(tier string) (CostRate, bool) {
 	return rate, ok
 }
 
+// DecisionService returns empty settings when optional route advice is disabled.
+func DecisionService() (origin, token string, err error) {
+	origin = os.Getenv("CONDUCTOR_AI_SERVICE_URL")
+	if origin == "" {
+		return "", "", nil
+	}
+	destination, err := url.Parse(origin)
+	if err != nil || destination.Scheme != "https" || destination.Hostname() == "" || destination.User != nil {
+		return "", "", fmt.Errorf("CONDUCTOR_AI_SERVICE_URL must be an HTTPS URL without credentials")
+	}
+	token = strings.TrimSpace(os.Getenv("CONDUCTOR_AI_SERVICE_TOKEN"))
+	if token == "" {
+		return "", "", fmt.Errorf("CONDUCTOR_AI_SERVICE_TOKEN is required when CONDUCTOR_AI_SERVICE_URL is set")
+	}
+	return origin, token, nil
+}
+
 // Load reads a JSON config file.
 func Load(path string) (Config, error) {
+	if _, _, err := DecisionService(); err != nil {
+		return Config{}, err
+	}
 	rawBytes, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
