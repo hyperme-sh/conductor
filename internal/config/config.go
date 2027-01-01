@@ -892,7 +892,7 @@ func parseAIU(value any) (AIU, error) {
 	}
 	if !aiuditor.ValidReviewHTTPTimeout(aiu.Timeout) {
 		return AIU{}, fmt.Errorf(
-			"aiuditor.timeout_seconds must be greater than 5 (default %.0fs); keep this HTTP timeout above AIuditor's effective review deadline (AIUDITOR_REVIEW_DEADLINE_SECONDS, default %.0fs, capped by AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS on the service); raise Conductor and AIuditor settings together (up to %.0fs on AIuditor)",
+			"aiuditor.timeout_seconds must be at least %.0fs; keep this HTTP timeout above AIuditor's effective review deadline (AIUDITOR_REVIEW_DEADLINE_SECONDS, default %.0fs, capped by AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS on the service); raise Conductor and AIuditor settings together (up to %.0fs on AIuditor)",
 			aiuditor.DefaultReviewHTTPTimeout.Seconds(),
 			aiuditor.DefaultModelReviewDeadline.Seconds(),
 			aiuditor.MaxModelReviewDeadline.Seconds(),

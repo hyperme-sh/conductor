@@ -16,8 +16,8 @@ func auditReviewTimeout(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("audit-review-timeout", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	seconds := flags.Float64("service-seconds", aiuditor.DefaultReviewHTTPTimeout.Seconds(), "AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS")
-	if flags.Parse(args) != nil || flags.NArg() == 0 || !(*seconds > 5 && *seconds <= 30) {
-		fmt.Fprintln(stderr, "usage: conductor audit-review-timeout [-service-seconds N (5 < N <= 30)] FILE...")
+	if flags.Parse(args) != nil || flags.NArg() == 0 || !(*seconds >= aiuditor.DefaultReviewHTTPTimeout.Seconds() && *seconds <= 30) {
+		fmt.Fprintln(stderr, "usage: conductor audit-review-timeout [-service-seconds N (10 <= N <= 30)] FILE...")
 		return 2
 	}
 	expected := time.Duration(*seconds * float64(time.Second))
@@ -25,7 +25,7 @@ func auditReviewTimeout(args []string, stdout, stderr io.Writer) int {
 	for i, path := range flags.Args() {
 		cfg, err := config.Load(path)
 		if err != nil {
-			fmt.Fprintf(stderr, "file %d: cannot load endpoint configuration, check file access, schema and aiuditor.timeout_seconds (>5)\n", i+1)
+			fmt.Fprintf(stderr, "file %d: cannot load endpoint configuration, check file access, schema and aiuditor.timeout_seconds (>=10)\n", i+1)
 			failed = 1
 			continue
 		}

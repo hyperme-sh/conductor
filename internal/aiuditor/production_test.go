@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-"sync/atomic"
+	"sync/atomic"
 	"testing"
 )
 
@@ -50,6 +50,9 @@ func TestProductionWireOmitsEnterpriseContext(t *testing.T) {
 		var body map[string]json.RawMessage
 		if json.NewDecoder(r.Body).Decode(&body) != nil || body["enterprise_context"] != nil {
 			t.Error("production review must not send enterprise_context")
+		}
+		if _, found := body["conversation_id"]; found {
+			t.Error("unexpected conversation_id without harness input")
 		}
 		w.Write([]byte(`{"action":"allow","reason":"ok","route":{"allow_models":[{"model_id":"local-model"}]}}`))
 	}))
@@ -161,6 +164,19 @@ func TestProductionRequiresIdentityAndProtectedAuthority(t *testing.T) {
 	t.Setenv(ServiceTokenEnv, "")
 	if _, err := (ProductionHTTP{URL: "https://authority.example/api/v1/aiuditor/review"}).Review(context.Background(), env); err == nil {
 		t.Fatal("missing identity accepted")
+	}
+}
+
+func TestProductionIdentityErrorsNameOnlySetting(t *testing.T) {
+	for _, setting := range []string{ServiceTokenEnv, ServiceTenantEnv} {
+		t.Run(setting, func(t *testing.T) {
+			env := productionFixture(t)
+			t.Setenv(setting, "private-invalid-value")
+			_, err := (ProductionHTTP{URL: "https://authority.example/api/v1/aiuditor/review"}).Review(context.Background(), env)
+			if !errors.Is(err, ErrProductionReview) || !strings.Contains(err.Error(), setting) || strings.Contains(err.Error(), "private-invalid-value") {
+				t.Fatal("expected a sanitized configuration error naming the affected setting")
+			}
+		})
 	}
 }
 

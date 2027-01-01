@@ -195,13 +195,31 @@ func digestBody(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Malformed optional metadata cannot change a policy decision.
+func decodeConsultSummary(raw json.RawMessage) *ConsultSummary {
+	var summary ConsultSummary
+	if len(raw) == 0 || json.Unmarshal(raw, &summary) != nil || strings.TrimSpace(summary.Text) == "" {
+		return nil
+	}
+	switch summary.Result {
+	case "clear", "flag", "block", "incomplete":
+		return &summary
+	}
+	return nil
+}
+
 // DecodeProductionVerdict decodes a production verdict, validates known fields, and ignores unknown JSON fields.
 func DecodeProductionVerdict(body []byte) (Verdict, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
-	var verdict Verdict
-	if err := dec.Decode(&verdict); err != nil {
+	var wire struct {
+		Verdict
+		Summary json.RawMessage `json:"consult_summary"`
+	}
+	if err := dec.Decode(&wire); err != nil {
 		return Verdict{}, fmt.Errorf("aiuditor response was not JSON")
 	}
+	verdict := wire.Verdict
+	verdict.ConsultSummary = decodeConsultSummary(wire.Summary)
 	if err := validateFlags(verdict.Flags); err != nil {
 		return Verdict{}, err
 	}

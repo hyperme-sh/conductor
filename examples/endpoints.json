@@ -22,7 +22,7 @@
   "aiuditor": {
     "mode": "stub",
     "fail_closed": true,
-    "timeout_seconds": 6
+    "timeout_seconds": 10
   },
   "compaction": {
     "max_tail_tokens": 4096,

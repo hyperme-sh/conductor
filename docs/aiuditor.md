@@ -62,14 +62,14 @@ Response:
 
 Production AIuditor may also return `flags` (harness-visible review signals). See
 [features/content-review.md](features/content-review.md). `aiuditor.timeout_seconds`
-must be greater than five seconds and should exceed AIuditor's configured review
+must be at least ten seconds and should exceed AIuditor's configured review
 deadline (`AIUDITOR_REVIEW_DEADLINE_SECONDS`, capped by
 `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS` on the service; Conductor does not
 send its timeout to AIuditor). Content-review caching is keyed on AIuditor's side
 by body and context; Conductor's `request_id` is correlation only.
 Before rollout, check the `aiuditor.timeout_seconds` field in each deployed endpoint
 file, including desktop copies and mounted configuration. An omitted value uses
-6 seconds. Replace explicit values at or below 5 with 6 or higher and match
+10 seconds. Replace explicit values below 10 with 10 or higher and match
 `AIUDITOR_CONDUCTOR_REVIEW_TIMEOUT_SECONDS` on AIuditor. Deploy the updated
 Conductor before enabling content review.
 
@@ -80,9 +80,9 @@ Deny becomes HTTP 403 to the client. The destination is not called. The journal 
 
 ### Audit installed timeout settings
 
-Run `conductor audit-review-timeout -service-seconds 6 FILE...` against the
+Run `conductor audit-review-timeout -service-seconds 10 FILE...` against the
 endpoint files mounted by each deployment or used by each desktop. Supply the
-actual service timeout in seconds (default 6, greater than 5 and at most 30).
+actual service timeout in seconds (default 10, range 10 to 30).
 The command uses the normal configuration loader without sending requests.
 It identifies files by argument position, reports the effective timeout and
 mode, and continues after an error. Exit 1 means at least one file could not

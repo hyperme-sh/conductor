@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,10 +15,11 @@ import (
 )
 
 type serviceReview struct {
-	RequestID string           `json:"request_id"`
-	Event     string           `json:"event"`
-	Request   aiuditor.Request `json:"request"`
-	Routing struct {
+	ConversationID string           `json:"conversation_id"`
+	RequestID      string           `json:"request_id"`
+	Event          string           `json:"event"`
+	Request        aiuditor.Request `json:"request"`
+	Routing        struct {
 		aiuditor.Candidate
 		JobClass string `json:"job_class"`
 	} `json:"routing"`
@@ -160,6 +160,9 @@ func TestProductionAuxiliaryCallsCarryContractAndStayDenied(t *testing.T) {
 	authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var env serviceReview
 		json.NewDecoder(r.Body).Decode(&env)
+		if env.ConversationID != "aux-session" {
+			t.Error("missing auxiliary conversation")
+		}
 		if len(env.Candidates) != 1 || env.Routing.Provider != "local-vendor" || env.Routing.Locality != "local" {
 			t.Error("auxiliary metadata missing")
 		}
@@ -175,12 +178,17 @@ func TestProductionAuxiliaryCallsCarryContractAndStayDenied(t *testing.T) {
 	cfg.AIU.Mode = config.AIUModeHTTP
 	cfg.AIU.URL = authority.URL + "/api/v1/aiuditor/review"
 	p := New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, nil)
-	_, _, _, _, _, err := p.cheapSummary(context.Background(), httptest.NewRequest("POST", "/v1/chat/completions", nil), "private summary", "")
+	req := httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	req.Header.Set("X-Conductor-Conversation", "aux-session")
+	req = withReviewConversation(req)
+	_, _, _, _, _, err := p.cheapSummary(req.Context(), req, "private summary", "")
 	if err == nil {
 		t.Fatal("summary ignored deny")
 	}
 	result := httptest.NewRecorder()
-	p.ServeHTTP(result, httptest.NewRequest("POST", "/v1/ocr", strings.NewReader(`{"document":{"type":"document_url","document_url":"data:application/pdf;base64,cGRm"},"required_outputs":["text"]}`)))
+	req = httptest.NewRequest("POST", "/v1/ocr", strings.NewReader(`{"document":{"type":"document_url","document_url":"data:application/pdf;base64,cGRm"},"required_outputs":["text"]}`))
+	req.Header.Set("X-Conductor-Conversation", "aux-session")
+	p.ServeHTTP(result, req)
 	if result.Code != 403 || sent.Load() != 0 || summary.Load() != 1 || ocr.Load() != 1 {
 		t.Fatalf("auxiliary review bypass: status=%d sent=%d summary=%d ocr=%d", result.Code, sent.Load(), summary.Load(), ocr.Load())
 	}
@@ -215,7 +223,7 @@ func TestProductionRefusalRetryMergesHarnessFlags(t *testing.T) {
 		assert func(*testing.T, *httptest.ResponseRecorder)
 	}{
 		{
-			name: "success",
+			name:  "success",
 			setup: func(cfg *config.Config, req *http.Request) {},
 			assert: func(t *testing.T, result *httptest.ResponseRecorder) {
 				if result.Code != 200 {
@@ -228,7 +236,7 @@ func TestProductionRefusalRetryMergesHarnessFlags(t *testing.T) {
 			},
 		},
 		{
-			name: "early_error",
+			name:  "early_error",
 			setup: func(cfg *config.Config, req *http.Request) {},
 			assert: func(t *testing.T, result *httptest.ResponseRecorder) {
 				if result.Code != http.StatusForbidden {
@@ -245,6 +253,9 @@ func TestProductionRefusalRetryMergesHarnessFlags(t *testing.T) {
 			var frontier, cheap, refusals, reviews atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, _ := io.ReadAll(r.Body)
+				if r.Header.Get("X-Conductor-Conversation") != "" || strings.Contains(string(raw), "harness-session") {
+					t.Error("provider received harness conversation")
+				}
 				if strings.Contains(string(raw), `"model":"frontier"`) {
 					frontier.Add(1)
 					io.WriteString(w, `{"choices":[{"message":{"refusal":"no"},"finish_reason":"content_filter"}],"usage":{"prompt_tokens":3,"completion_tokens":0}}`)
@@ -260,6 +271,9 @@ func TestProductionRefusalRetryMergesHarnessFlags(t *testing.T) {
 			authority := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var env serviceReview
 				json.NewDecoder(r.Body).Decode(&env)
+				if env.ConversationID != "harness-session" || env.Request.Headers["x-conductor-conversation"] != "" {
+					t.Error("expected conversation only on review envelope")
+				}
 				call := reviews.Add(1)
 				if env.Event == "upstream_refusal" {
 					refusals.Add(1)
@@ -277,6 +291,7 @@ func TestProductionRefusalRetryMergesHarnessFlags(t *testing.T) {
 			cfg.AIU.URL = authority.URL + "/api/v1/aiuditor/review"
 			p := New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, openJournal(t, dir))
 			req := request("/v1/chat/completions", "code", "task", "step", "", `{"messages":[{"role":"user","content":"hello"}]}`)
+			req.Header.Set("X-Conductor-Conversation", "harness-session")
 			tc.setup(&cfg, req)
 			p = New(cfg, aiuditor.ProductionHTTP{URL: cfg.AIU.URL, Client: authority.Client()}, openJournal(t, dir))
 			result := httptest.NewRecorder()
