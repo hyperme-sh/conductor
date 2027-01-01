@@ -378,3 +378,30 @@ Gamma detail.
 		t.Fatal("dream applied the note diff")
 	}
 }
+
+func TestAuditReviewTimeout(t *testing.T) {
+	dir := t.TempDir()
+	example, err := os.ReadFile("../../examples/endpoints.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{}
+	for i, value := range []string{"null", "5", "8", "6"} {
+		path := filepath.Join(dir, fmt.Sprintf("private-%d.json", i))
+		data := strings.Replace(string(example), "\"timeout_seconds\": 6\n", `"timeout_seconds": `+value+"\n", 1)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	var out, log bytes.Buffer
+	if Main(append([]string{"audit-review-timeout"}, paths...), &out, &log) != 1 || !strings.Contains(log.String(), "file 2: cannot load") || !strings.Contains(log.String(), "file 3: aiuditor.timeout_seconds=8") || strings.Contains(log.String(), "private-") || !strings.Contains(out.String(), "file 4:") || !strings.Contains(out.String(), "file 1:") {
+		t.Fatalf("%s %s", out.String(), log.String())
+	}
+	if Main([]string{"audit-review-timeout", "-service-seconds", "8", paths[2]}, &out, &log) != 0 {
+		t.Fatal(log.String())
+	}
+	if Main([]string{"audit-review-timeout", "-service-seconds", "31", paths[2]}, &out, &log) != 2 {
+		t.Fatal("unrepresentable service timeout accepted")
+	}
+}
