@@ -7,6 +7,9 @@ distinct CONDUCTOR_AI_SERVICE_TOKEN bearer for the existing
 CONDUCTOR_AIUDITOR_TENANT_ID tenant. Leave the URL unset to disable the call.
 
 Production routing asks for advice once per task step with a linked UUID.
+The [trusted issuer](https://github.com/hyperme-sh/plane/blob/main/docs/features/ai-decision-journal.md#issuer-task-binding)
+binds that UUID to the tenant and conductor caller before routing. An unknown
+or expired task keeps deterministic routing without a background retry.
 Local task names, captured destinations, money-limited requests and refusal
 retries retain existing routing. The current configuration has one model per
 tier, so a suggestion can only confirm that model. The final AIuditor check
