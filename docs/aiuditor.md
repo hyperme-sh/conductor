@@ -77,3 +77,14 @@ Conductor before enabling content review.
 `action` is `allow`, `deny`, or `modify`. `modify` includes `body`, a replacement JSON object. Any other action is treated as an unreachable hop.
 
 Deny becomes HTTP 403 to the client. The destination is not called. The journal error is `aiuditor deny: ` plus the reason.
+
+### Audit installed timeout settings
+
+Run `conductor audit-review-timeout -service-seconds 6 FILE...` against the
+endpoint files mounted by each deployment or used by each desktop. Supply the
+actual service timeout in seconds (default 6, greater than 5 and at most 30).
+The command uses the normal configuration loader without sending requests.
+It identifies files by argument position, reports the effective timeout and
+mode, and continues after an error. Exit 1 means at least one file could not
+load or disagreed with the service. Exit 2 means invalid arguments. A matching
+stub timeout does not establish a live HTTP connection.
