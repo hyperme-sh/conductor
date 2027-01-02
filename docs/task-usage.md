@@ -18,7 +18,7 @@ Query authorization is separate from recipe, preview and proxy authorization.
 nonzero UUIDs. Each `token_env` names a distinct
 `CONDUCTOR_TASK_USAGE_TOKEN_...` environment variable containing a unique
 32–4096 character printable ASCII secret. Duplicate owners or secrets refuse
-the entire configuration. No bindings or credentials are installed by this PR.
+the entire configuration. Bindings and credentials are configured separately.
 The intended future Portal backend must resolve the current canonical owner
 from its authenticated authority; an OAuth subject or browser-supplied ID is
 not a substitute. These dedicated server credentials must never reach browsers.
